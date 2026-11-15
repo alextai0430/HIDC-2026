@@ -2,6 +2,7 @@ import { z } from "zod";
 import { tricks } from "./model";
 import type { Competitor, Execution, ScoringConfiguration, ScoringRules, Submission } from "./model";
 import { eventScore } from "./scoring";
+import { isTechnicalLevel, technicalLevels } from "./technical-controls";
 
 // Server routes and tests only. Do not import point values into client code.
 export const DEFAULT_SCORING_RULES: ScoringRules = {
@@ -20,19 +21,7 @@ export const DEFAULT_SCORING_RULES: ScoringRules = {
     "Time Violation": -2,
     "Other Rule Violation": -2,
   },
-  levels: {
-    "0.5": 0.5,
-    "1": 1,
-    "2": 2,
-    "3": 3,
-    "4": 4,
-    "5": 5,
-    "6": 6,
-    "7": 7,
-    "8": 8,
-    "9": 9,
-    "10": 10,
-  },
+  levels: Object.fromEntries(technicalLevels.map((level) => [String(level), level])),
   features: { T1: 1.7, T2: 3, T3: 5, A: 1.7 },
   executions: { E0: 1, "E-1": 0.9, "E-2": 0.8, "E-3": 0.7 },
 };
@@ -42,6 +31,17 @@ const defaultExecutions: Record<Execution, number> = DEFAULT_SCORING_RULES.execu
 const nonnegative = z.number().finite().min(0).max(1000);
 const positiveMultiplier = z.number().finite().min(0.01).max(100);
 const negativeDeduction = z.number().finite().min(-1000).max(0);
+export const technicalLevelSchema = z.number().finite().refine(
+  isTechnicalLevel,
+  "Level must be a 0.5 increment between L0.5 and L10",
+);
+const levelMultiplierSchema = z.object(Object.fromEntries(technicalLevels.map((level) => [
+  String(level),
+  Number.isInteger(level) || level === 0.5 ? positiveMultiplier : positiveMultiplier.optional(),
+]))).strict().transform((levels) => Object.fromEntries(technicalLevels.map((level) => {
+  const key = String(level);
+  return [key, levels[key as keyof typeof levels] ?? level];
+})) as Record<string, number>);
 const dimensions = (available: string[]) =>
   z.object(Object.fromEntries(available.map((dimension) => [dimension, nonnegative]))).strict();
 
@@ -55,19 +55,7 @@ export const scoringRulesSchema = z.object({
     "Time Violation": negativeDeduction,
     "Other Rule Violation": negativeDeduction,
   }).strict(),
-  levels: z.object({
-    "0.5": positiveMultiplier,
-    "1": positiveMultiplier,
-    "2": positiveMultiplier,
-    "3": positiveMultiplier,
-    "4": positiveMultiplier,
-    "5": positiveMultiplier,
-    "6": positiveMultiplier,
-    "7": positiveMultiplier,
-    "8": positiveMultiplier,
-    "9": positiveMultiplier,
-    "10": positiveMultiplier,
-  }).strict(),
+  levels: levelMultiplierSchema,
   features: z.object({
     T1: positiveMultiplier,
     T2: positiveMultiplier,

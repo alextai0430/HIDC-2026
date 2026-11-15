@@ -6,9 +6,10 @@ import { api } from "@/lib/supabase";
 import { deductions, executionLabels, executionOptions, tricks } from "@/lib/model";
 import type { Execution, ScoringConfiguration, ScoringRules } from "@/lib/model";
 import type { ScoringConfigurationImpact } from "@/lib/scoring-config";
+import { technicalLevels } from "@/lib/technical-controls";
 
 const confirmPhrase = "UPDATE POINT VALUES";
-const levelKeys = ["0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+const levelKeys = technicalLevels.map(String);
 const featureKeys = ["T1", "T2", "T3", "A"] as const;
 
 type RuleDraft = {

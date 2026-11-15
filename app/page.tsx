@@ -56,7 +56,7 @@ import {
   Submission,
   tricks,
 } from "@/lib/model";
-import { matchHotkeyAction, stepTechnicalLevel, technicalLevels } from "@/lib/technical-controls";
+import { formatTechnicalLevel, matchHotkeyAction, stepTechnicalLevel, technicalLevelHotkey, technicalLevels } from "@/lib/technical-controls";
 import { download } from "@/lib/export";
 import TechnicalPointConfiguration from "@/app/components/technical-point-configuration";
 import AppearanceSettings, { type AppearanceSaveResult } from "@/app/components/appearance-settings";
@@ -105,7 +105,7 @@ const defaultKeys: Record<string, string> = {
   ...Object.fromEntries(
     technicalLevels.map((n) => [
       `level:${n}`,
-      n === 10 ? "0" : n === 0.5 ? "`" : `${n}`,
+      technicalLevelHotkey(n),
     ]),
   ),
   T1: "Shift+1",
@@ -186,7 +186,7 @@ function SubmissionEventDetail({
         <span className="detail-event-meta">
           {deduction
             ? "Deduction"
-            : `L${event.level} · ${event.features.join(" + ") || "No features"} · ${executionLabels[event.execution ?? "E0"]}`}
+            : `L${formatTechnicalLevel(event.level)} · ${event.features.join(" + ") || "No features"} · ${executionLabels[event.execution ?? "E0"]}`}
         </span>
       </div>
       <b className="detail-event-points">
@@ -2277,7 +2277,7 @@ export default function Page() {
                             <b>{event.trick}</b>
                             {!deductions.includes(event.trick) && (
                               <span>
-                                L{event.level}
+                                L{formatTechnicalLevel(event.level)}
                                 {event.features.length
                                   ? " · " + event.features.join(" · ")
                                   : ""}
@@ -2512,7 +2512,7 @@ export default function Page() {
                         {trick && !deductions.includes(trick) && (
                           <small>
                             {" "}
-                            / L{level}
+                            / L{formatTechnicalLevel(level)}
                             {features.length
                               ? " / " + features.join(" + ")
                               : ""}

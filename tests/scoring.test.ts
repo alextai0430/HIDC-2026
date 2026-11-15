@@ -4,10 +4,11 @@ import { eventScore, rankGlobal, total } from "../lib/scoring";
 import {
   calculateScoringConfigurationImpact,
   DEFAULT_SCORING_RULES,
+  technicalLevelSchema,
   validateScoringRules,
 } from "../lib/scoring-config";
 import { executionOptions } from "../lib/model";
-import { matchHotkeyAction, stepTechnicalLevel, technicalLevels } from "../lib/technical-controls";
+import { formatTechnicalLevel, matchHotkeyAction, stepTechnicalLevel, technicalLevelHotkey, technicalLevels } from "../lib/technical-controls";
 import { applyLocal } from "../lib/local";
 import { Competitor, Event, Submission, Snapshot } from "../lib/model";
 const event = (trick: string, level = 1, features: string[] = [], execution?: Event["execution"]): Event => ({
@@ -47,6 +48,35 @@ test("technical bases and compounded features, without extra multipliers", () =>
   assert.equal(eventScore(event("Unintentional Drop", 10, ["T3"]), DEFAULT_SCORING_RULES), -0.3);
   assert.equal(eventScore(event("Other Rule Violation"), DEFAULT_SCORING_RULES), -2);
 });
+test("every supported half-step level has an accurate multiplier and API validation", () => {
+  assert.deepEqual(technicalLevels, Array.from({ length: 20 }, (_, index) => (index + 1) / 2));
+  for (const level of technicalLevels) {
+    assert.equal(DEFAULT_SCORING_RULES.levels[String(level)], level);
+    assert.equal(eventScore(event("T 2D", level), DEFAULT_SCORING_RULES), level);
+    assert.equal(technicalLevelSchema.parse(level), level);
+    assert.equal(formatTechnicalLevel(level), String(level));
+  }
+  assert.equal(
+    eventScore(event("T 2D", 1.5, ["T1"], "E-1"), DEFAULT_SCORING_RULES),
+    1.5 * 1.7 * 0.9,
+    "fractional levels compose with existing feature and execution multipliers",
+  );
+  for (const invalid of [0, 0.6, 1.25, 10.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => technicalLevelSchema.parse(invalid));
+  }
+});
+test("legacy whole-level scoring configurations load with default fractional multipliers", () => {
+  const storedRules = structuredClone(DEFAULT_SCORING_RULES);
+  for (const level of technicalLevels) {
+    if (level !== 0.5 && !Number.isInteger(level)) delete storedRules.levels[String(level)];
+  }
+  storedRules.levels["2"] = 2.25;
+  const loaded = validateScoringRules(storedRules);
+  assert.equal(loaded.levels["2"], 2.25, "existing whole-level configuration is preserved");
+  assert.equal(loaded.levels["1.5"], 1.5, "new fractional levels receive their matching multiplier");
+  assert.equal(eventScore(event("T 2D", 2), loaded), 2.25, "saved whole-level events still use their original rules");
+  assert.equal(eventScore(event("T 2D", 1.5), loaded), 1.5);
+});
 test("execution choices multiply completed trick scores and never alter fixed deductions", () => {
   const base = event("T 2D", 2);
   assert.equal(eventScore({ ...base, execution: "E0" }, DEFAULT_SCORING_RULES), 2);
@@ -62,9 +92,13 @@ test("execution choices multiply completed trick scores and never alter fixed de
   assert.deepEqual(validateScoringRules(legacyRules).executions, DEFAULT_SCORING_RULES.executions);
   assert.throws(() => validateScoringRules({ ...DEFAULT_SCORING_RULES, executions: { ...DEFAULT_SCORING_RULES.executions, "E+1": 1.1 } }));
 });
-test("level step controls follow direct-button order and clamp at L0.5 and L10", () => {
+test("level step controls follow every half-step and clamp at L0.5 and L10", () => {
   assert.deepEqual(technicalLevels.map((level) => stepTechnicalLevel(level, 1)), [...technicalLevels.slice(1), 10]);
   assert.deepEqual(technicalLevels.map((level) => stepTechnicalLevel(level, -1)), [0.5, ...technicalLevels.slice(0, -1)]);
+  assert.equal(stepTechnicalLevel(1, 1), 1.5);
+  assert.equal(stepTechnicalLevel(1.5, 1), 2);
+  assert.equal(stepTechnicalLevel(2, -1), 1.5);
+  assert.equal(stepTechnicalLevel(1.5, -1), 1);
   assert.equal(stepTechnicalLevel(0.5, -1), 0.5);
   assert.equal(stepTechnicalLevel(10, 1), 10);
 });
@@ -81,6 +115,11 @@ test("level and execution actions resolve through user-configured hotkeys", () =
   assert.equal(matchHotkeyAction(hotkeys, "u", "u"), "level:next");
   assert.equal(matchHotkeyAction(hotkeys, "j", "j"), "level:previous");
   assert.equal(matchHotkeyAction(hotkeys, "q", "q"), "level:2", "direct level shortcuts remain available");
+  const levelHotkeys = Object.fromEntries(technicalLevels.map((level) => [`level:${level}`, technicalLevelHotkey(level)]));
+  assert.equal(new Set(Object.values(levelHotkeys)).size, technicalLevels.length, "every direct level has a unique shortcut");
+  assert.equal(matchHotkeyAction(levelHotkeys, "Alt+1", "Alt+1"), "level:1.5");
+  assert.equal(matchHotkeyAction(levelHotkeys, "Alt+9", "Alt+9"), "level:9.5");
+  assert.equal(matchHotkeyAction(levelHotkeys, "0", "0"), "level:10");
   assert.equal(matchHotkeyAction(hotkeys, "n2", "2"), "execution:E-2");
   assert.equal(matchHotkeyAction(hotkeys, "n3", "3"), "execution:E-3");
 });
@@ -292,4 +331,21 @@ test("local edit preserves order and delete is reversible in history operations"
   assert.equal(next.submissions[0].events[0].level, 3);
   assert.equal(snapshot.submissions[0].events[0].level, 1);
   assert.equal(next.submissions[0].version, 2);
+});
+test("fractional event levels persist through local edits and snapshot restoration", () => {
+  const saved = event("T 2D", 1.5);
+  const sub = submission("1", 1);
+  sub.events = [saved];
+  const snapshot: Snapshot = {
+    profile: { id: "judge1", name: "Judge", slot: 1, role: "judge", active: true },
+    competitors: [competitor("1")], submissions: [sub], protected: false,
+  };
+  const edited = applyLocal(snapshot, {
+    id: crypto.randomUUID(), competitor_id: "1", expected_version: 1,
+    kind: "put_event", payload: { ...saved, level: 2.5 },
+  });
+  const restored = JSON.parse(JSON.stringify(edited)) as Snapshot;
+  assert.equal(restored.submissions[0].events[0].level, 2.5);
+  assert.equal(eventScore(restored.submissions[0].events[0], DEFAULT_SCORING_RULES), 2.5);
+  assert.equal(snapshot.submissions[0].events[0].level, 1.5, "editing keeps the prior snapshot immutable");
 });

@@ -154,6 +154,7 @@ test("compact technical notation keeps category codes out of feature metadata an
   const deduction: Event = { id: "deduction", trick: "Tangle", level: 1, features: [], at: "2026-11-01T12:02:00Z" };
   assert.equal(compactTechnicalNotation(shuffle), "3D#L2E-2");
   assert.equal(compactTechnicalNotation(trick), "2DTL4E0");
+  assert.equal(compactTechnicalNotation({ ...trick, level: 1.5 }), "2DTL1.5E0");
   assert.equal(compactTechnicalNotation(deduction), "Deduction · Tangle");
 });
 
@@ -170,7 +171,8 @@ test("competitor details keep every assigned judge together and preserve event/c
       { id: "event-1", trick: "# 3D", level: 2, features: [], execution: "E-2", at: "2026-11-01T12:00:00Z", value: 12.34 },
       { id: "event-2", trick: "Unintentional Drop", level: 1, features: [], at: "2026-11-01T12:01:00Z", value: -0.3 },
       { id: "event-3", trick: "F 3D", level: 1, features: ["T1", "A"], execution: "E0", at: "2026-11-01T12:02:00Z", value: 56.78 },
-    ], performance: [], total: 68.82, finished: true, dq: false, version: 3,
+      { id: "event-4", trick: "T 2D", level: 1.5, features: [], execution: "E0", at: "2026-11-01T12:02:30Z", value: 1.5 },
+    ], performance: [], total: 70.32, finished: true, dq: false, version: 4,
     updated_at: "2026-11-01T12:03:00Z", submitted_at: "2026-11-01T12:03:00Z",
   };
   const performance: Submission = {
@@ -194,7 +196,8 @@ test("competitor details keep every assigned judge together and preserve event/c
   assert.ok(lines.includes("1, #3DL2E-2: 12.34"));
   assert.ok(lines.includes("2, Unintentional Drop: -0.3"));
   assert.ok(lines.includes("3, F3DL1E0 [T1 + A]: 56.78"));
-  assert.ok(lines.includes("Technical Total: 68.82"));
+  assert.ok(lines.includes("4, T2DL1.5E0: 1.5"));
+  assert.ok(lines.includes("Technical Total: 70.32"));
   assert.ok(lines.includes("Judge: Judge 2"));
   assert.ok(lines.includes("Judge Category: Performance"));
   assert.ok(lines.includes("Control: 1"));
@@ -206,12 +209,14 @@ test("competitor details keep every assigned judge together and preserve event/c
   assert.doesNotMatch(exported, /Historical Name Must Not Export|technical-1|performance-2|deleted-technical-3/);
   assert.doesNotMatch(exported, /2026-11-01T12:00:00Z|2026-11-01T12:01:00Z|2026-11-01T12:02:00Z/, "event timestamps are not exported");
   assert.doesNotMatch(exported, /Normalized|Weighted Final/);
+  const textExport = scoreDetailsExportContent([{ competitor: target, judgeRows: [grouped[0]] }], true, "txt");
+  assert.match(textExport, /4 \| T2DL1\.5E0 \| 1\.5/);
 
   const masked = scoreDetailsExportContent([{ competitor: target, judgeRows: grouped }], false);
   assert.ok(masked.includes("1, #3DL2E-2: ***"));
   assert.ok(masked.includes("Control: ***"));
   assert.ok(masked.includes("Technical Total: ***"));
-  assert.doesNotMatch(masked, /12\.34|68\.82|56\.78|Historical Name Must Not Export/);
+  assert.doesNotMatch(masked, /12\.34|68\.82|70\.32|56\.78|Historical Name Must Not Export/);
 
   const noFeatures = scoreDetailsExportContent([{
     competitor: target,
@@ -225,7 +230,7 @@ test("competitor details keep every assigned judge together and preserve event/c
   }], true);
   assert.ok(noFeatures.includes("1, #3DL2E-2: 12.34"));
   assert.doesNotMatch(noFeatures, /—|Identifier|Base|3D#L2E-2/);
-  assert.ok(noFeatures.includes("Technical Total: 68.82"));
+  assert.ok(noFeatures.includes("Technical Total: 70.32"));
   const roundedTotal = scoreDetailsExportContent([{
     competitor: target,
     judgeRows: [{

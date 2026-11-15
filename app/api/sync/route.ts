@@ -2,7 +2,7 @@ import { isAssignedJudge } from "@/lib/access";
 import { z } from "zod";
 import { identity, failure } from "@/lib/server";
 import { executionOptions, tricks, deductions } from "@/lib/model";
-import { loadScoringConfiguration } from "@/lib/scoring-config";
+import { loadScoringConfiguration, technicalLevelSchema } from "@/lib/scoring-config";
 import { parsePerformancePayload } from "@/lib/performance-patch";
 const op = z.object({
   id: z.string().uuid(),
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
         .object({
           id: z.string().uuid(),
           trick: z.string(),
-          level: z.union([z.literal(0.5), z.number().int().min(1).max(10)]),
+          level: technicalLevelSchema,
           features: z.array(z.enum(["T1", "T2", "T3", "A"])).max(4),
           execution: z.enum(executionOptions).default("E0"),
           at: z.string().datetime(),
