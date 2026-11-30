@@ -42,7 +42,13 @@ export const executionOptions = ["E0", "E-1", "E-2", "E-3", "E-4"] as const;
 export type Execution = (typeof executionOptions)[number];
 export type DivisionFormat = "solo" | "team";
 export const PERFORMANCE_MAXIMUM = 30;
+export const TEAM_SCORE_MAXIMUM = 50;
 export type TeamScore = {
+  difficulty: number;
+  execution: number;
+  maximum: typeof TEAM_SCORE_MAXIMUM;
+};
+export type LegacyTeamScore = {
   difficulty: number;
   maximum: number;
   execution: Execution;
@@ -130,7 +136,7 @@ export type Submission = {
   scoring_type?: "technical" | "performance";
   events: Event[];
   performance: number[];
-  team_score?: TeamScore | null;
+  team_score?: TeamScore | LegacyTeamScore | null;
   score_maximum?: number | null;
   normalized_percentage?: number | null;
   execution_multiplier?: number;

@@ -14,11 +14,11 @@ const assignments = [
   { division: competitor.division, slot: 3, user_id: "p1", scoring_type: "performance" as const },
   { division: competitor.division, slot: 4, user_id: "p2", scoring_type: "performance" as const },
 ];
-const team = (difficulty: number, maximum: number): TeamScore => ({ difficulty, maximum, execution: "E0", deductions: [], notes: "" });
+const team = (difficulty: number, execution: number): TeamScore => ({ difficulty, maximum: 50, execution });
 const submissions: Submission[] = assignments.map(a => ({
   id: a.user_id, user_id: a.user_id, competitor_id: competitor.id, slot: a.slot,
   scoring_type: a.scoring_type, events: [], performance: [4,4,4,4,4,4], finished: true, dq: false, version: 1, updated_at: "",
-  ...(a.scoring_type === "technical" ? { team_score: a.slot === 1 ? team(40,50) : team(80,100) } : { score_maximum: 30 }),
+  ...(a.scoring_type === "technical" ? { team_score: a.slot === 1 ? team(40,50) : team(50,40) } : { score_maximum: 30 }),
 }));
 test("Team Technical normalizes each judge independently before weighting, without scaling the winner", () => {
   const result = rankGlobal([competitor], submissions, rules, assignments)[0];
@@ -48,13 +48,23 @@ test("Team Technical normalizes each judge independently before weighting, witho
     assert.doesNotMatch(scoreDetailsExportContent(sections, false, format), /Weighted Final \/100|Difficulty.*40/);
   }
 });
-test("Team execution and fixed deductions compose before normalization; range validation is strict", () => {
-  assert.equal(teamTechnicalTotal({ ...team(80,100), execution: "E-4", deductions: ["Tangle"] }, rules), 47.5);
-  assert.equal(teamTechnicalTotal({ ...team(1,50), deductions: ["Time Violation"] }, rules), 0);
+test("Team difficulty times execution is normalized to 50 without Solo modifiers or deductions", () => {
+  assert.equal(teamTechnicalTotal(team(40,45), rules), 36);
+  assert.equal(teamTechnicalTotal(team(50,50), rules), 50);
+  assert.equal(teamTechnicalTotal(team(50,0), rules), 0);
+  assert.equal(teamTechnicalTotal(team(0,50), rules), 0);
+  assert.equal(teamTechnicalTotal({ difficulty: 80, maximum: 100, execution: "E-4", deductions: ["Tangle"], notes: "" }, rules), 47.5, "historical legacy entries retain their old score");
   for (const value of [0, -1, NaN, Infinity, undefined, 30]) {
-    assert.equal(teamScoreSchema.safeParse({ ...team(40,50), maximum: value }).success, false);
+    if (value !== undefined) assert.equal(teamScoreSchema.safeParse({ ...team(40,50), maximum: value }).success, false);
   }
+  for (const value of [-1, 50.01, NaN, Infinity, undefined]) {
+    assert.equal(teamScoreSchema.safeParse({ ...team(40,50), execution: value }).success, false);
+    assert.equal(teamScoreSchema.safeParse({ ...team(40,50), difficulty: value }).success, false);
+  }
+  assert.equal(teamScoreSchema.safeParse({ ...team(40,50), deductions: ["Tangle"] }).success, false);
+  assert.equal(teamScoreSchema.safeParse({ ...team(40,50), execution: "E-1" }).success, false);
   assert.equal(teamScoreSchema.safeParse(team(40,50)).success, true);
+  assert.deepEqual(teamScoreSchema.parse({ difficulty: 40, execution: 45 }), team(40,45));
 });
 test("Performance normalization uses the saved maximum or historical fixed rubric; Solo Technical stays additive", () => {
   const solo = { ...competitor, scoring_format: "solo" as const };

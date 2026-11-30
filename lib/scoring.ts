@@ -1,4 +1,4 @@
-import { Competitor, Event, Ranking, Submission, PERFORMANCE_MAXIMUM, TeamScore } from "./model";
+import { Competitor, Event, Ranking, Submission, PERFORMANCE_MAXIMUM, TEAM_SCORE_MAXIMUM, TeamScore, LegacyTeamScore } from "./model";
 import type { ScoringRules } from "./model";
 
 export function eventScore(e: Event, rules: ScoringRules) {
@@ -17,10 +17,15 @@ export function total(s: Submission, rules: ScoringRules) {
   if (s.scoring_type === "performance") return s.performance.reduce((a, b) => a + b, 0);
   return 0;
 }
-export function teamTechnicalTotal(score: TeamScore, rules: ScoringRules) {
+export function teamTechnicalTotal(score: TeamScore | LegacyTeamScore, rules: ScoringRules) {
+  if (typeof score.execution === "number") {
+    return score.difficulty * (score.execution / TEAM_SCORE_MAXIMUM);
+  }
+  // Historical practice scores from the old form retain their calculation.
+  const legacy = score as LegacyTeamScore;
   return Math.min(score.maximum, Math.max(0,
-    score.difficulty * rules.executions[score.execution] +
-    score.deductions.reduce((sum, deduction) => sum + (rules.deductions[deduction] ?? 0), 0)));
+    score.difficulty * rules.executions[legacy.execution] +
+    legacy.deductions.reduce((sum, deduction) => sum + (rules.deductions[deduction] ?? 0), 0)));
 }
 export function submissionMaximum(s: Submission): number | null {
   return s.scoring_type === "performance" ? (s.score_maximum ?? PERFORMANCE_MAXIMUM)

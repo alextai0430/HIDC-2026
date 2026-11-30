@@ -109,7 +109,9 @@ test("judge notes API scopes reads to the signed-in judge and reserves review fo
   const saved = await route("judge-notes", judge, client).POST(request(payload));
   assert.equal(saved.status, 200);
   assert.equal((await saved.json()).note.p_user, judge.id);
-  assert.equal((await route("judge-notes", alex, client).POST(request(payload))).status, 403);
+  const ownOrganizerNote = await route("judge-notes", alex, client).POST(request(payload));
+  assert.equal(ownOrganizerNote.status, 200);
+  assert.equal((await ownOrganizerNote.json()).note.p_user, alex.id);
 });
 
 test("handbook API exposes only the current role's live reference links", async () => {
@@ -1267,6 +1269,9 @@ test("state response exposes only a Performance Judge's own Performance numbers 
   assert.deepEqual(technicalState.performance, []);
   assert.equal(technicalState.total, undefined);
   assert.equal(technicalState.events[0].value, undefined);
+  const organizerOwn = { ...own, user_id: alex.id };
+  assert.deepEqual(stateSubmissionForProfile(alex, organizerOwn, false, DEFAULT_SCORING_RULES).performance, own.performance);
+  assert.deepEqual(stateSubmissionForProfile(alex, other, false, DEFAULT_SCORING_RULES).performance, []);
 });
 
 test("organizers create each supported role as a new account without numbered slots", async () => {

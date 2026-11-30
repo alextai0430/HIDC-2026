@@ -1,13 +1,9 @@
 import { z } from "zod";
-import { deductions, executionOptions } from "./model";
+import { TEAM_SCORE_MAXIMUM } from "./model";
 
 export const teamScoreSchema = z.object({
-  difficulty: z.number().finite().min(0),
-  maximum: z.number().finite().positive(),
-  execution: z.enum(executionOptions),
-  deductions: z.array(z.enum(deductions as [string, ...string[]])),
-  notes: z.string().max(4000),
-}).strict().refine(score => score.difficulty <= score.maximum, {
-  message: "Difficulty must be between zero and the saved maximum.",
-  path: ["difficulty"],
-});
+  difficulty: z.number().finite().min(0).max(TEAM_SCORE_MAXIMUM),
+  execution: z.number().finite().min(0).max(TEAM_SCORE_MAXIMUM),
+  // The maximum is fixed by the rubric, never set by the judge.
+  maximum: z.literal(TEAM_SCORE_MAXIMUM).default(TEAM_SCORE_MAXIMUM),
+}).strict();

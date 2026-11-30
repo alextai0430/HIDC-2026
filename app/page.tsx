@@ -61,13 +61,14 @@ import { formatTechnicalLevel, matchHotkeyAction, stepTechnicalLevel, technicalL
 import { download } from "@/lib/export";
 import TechnicalPointConfiguration from "@/app/components/technical-point-configuration";
 import TeamTechnical, { TeamScoreDetails } from "@/app/components/team-technical";
-import JudgeNotesPanel from "@/app/components/judge-notes";
+import JudgeNotesPanel, { ReadOnlyJudgeNotes } from "@/app/components/judge-notes";
 import type { DivisionFormat } from "@/lib/model";
 import type { JudgeNote } from "@/lib/model";
 import AppearanceSettings, { type AppearanceSaveResult } from "@/app/components/appearance-settings";
 import { applyAppearance, AppearancePreferences, defaultAppearance, normalizeAppearancePreferences } from "@/lib/appearance";
 import { canViewOwnPerformancePoints, detailSubmissions } from "@/lib/scoped";
 import { handbooksForProfile, type HandbookKey } from "@/lib/handbook-access";
+import { practicePicker } from "@/lib/practice-picker";
 import {
   compactTechnicalNotation,
   divisionResultsJudges,
@@ -345,6 +346,7 @@ export default function Page() {
   const [handbookRefresh, setHandbookRefresh] = useState(0);
   const [practiceResponse, setPracticeData] = useState<(Pick<Snapshot, "competitors" | "submissions" | "assignments" | "rankings" | "pointAccess" | "scoringRules"> & { viewerId: string; practice: boolean; revision: string; feedback: { id: string; user_id: string; note: string; division?: string; competitor_id?: string }[] }) | null>(null);
   const [practiceView, setPracticeView] = useState<"Rankings" | "Score Details">("Rankings");
+  const [practiceDivisionSelection, setPracticeDivisionSelection] = useState("");
   const [practiceSaving, setPracticeSaving] = useState(false);
   const [practiceError, setPracticeError] = useState("");
   const [feedbackJudge, setFeedbackJudge] = useState("");
@@ -420,17 +422,20 @@ export default function Page() {
   const profile = state?.profile;
   const server = !!profile && canManage(profile);
   const resultsAuthorized = !!profile && canViewOrganizerResults(profile);
-  const notesForView = reviewNotes && reviewNotes.viewerId === profile?.id && reviewNotes.practice === practiceReview ? reviewNotes.notes : [];
+  const scoringTab = tab === "Technical" || tab === "Performance";
+  const notesPractice = practiceReview || practiceScoring;
+  const notesLoaded = !!reviewNotes && reviewNotes.viewerId === profile?.id && reviewNotes.practice === notesPractice;
+  const notesForView = notesLoaded ? reviewNotes.notes : [];
   useEffect(() => {
-    if (!resultsAuthorized || demo || !profile || !(tab === "Score Details" || (practiceReview && practiceView === "Score Details"))) return;
+    if (!resultsAuthorized || demo || !profile || !(scoringTab || tab === "Score Details" || (practiceReview && practiceView === "Score Details"))) return;
     let active = true;
-    const refreshNotes = () => void api<{ notes: JudgeNote[] }>(`judge-notes?practice=${practiceReview}`).then(({ notes }) => {
-      if (active) { setReviewNotes({ viewerId: profile.id, practice: practiceReview, notes }); setReviewNotesError(""); }
+    const refreshNotes = () => void api<{ notes: JudgeNote[] }>(`judge-notes?practice=${notesPractice}`).then(({ notes }) => {
+      if (active) { setReviewNotes({ viewerId: profile.id, practice: notesPractice, notes }); setReviewNotesError(""); }
     }).catch(error => { if (active) setReviewNotesError(error.message); });
     refreshNotes();
     const interval = setInterval(refreshNotes, 5000);
     return () => { active = false; clearInterval(interval); };
-  }, [resultsAuthorized, profile?.id, tab, practiceReview, practiceView]);
+  }, [resultsAuthorized, profile?.id, tab, practiceReview, practiceView, notesPractice, scoringTab]);
   const handbookAccess = profile && !demo ? handbooksForProfile(profile) : [];
   const activeHandbook = handbooks.find((handbook) => handbook.key === handbookKey) ?? handbooks[0];
   const canManageScoringConfig = !!profile && canManageScoringConfiguration(profile);
@@ -438,7 +443,7 @@ export default function Page() {
   const canViewPoints =
     adminUnlocked && showPoints && !!adminUnlockToken && state?.pointAccess === true;
   const canViewSubmissionPoints = (submission?: Submission) =>
-    !!submission && (canViewPoints || (!!profile && canViewOwnPerformancePoints(profile, submission)));
+    !!submission && canViewPoints;
   const canViewLivePerformancePoints = (submission?: Submission) =>
     !!submission && (canViewPoints || (!!profile && canViewOwnPerformancePoints(profile, submission)));
   const active = state?.competitors.find(
@@ -450,7 +455,10 @@ export default function Page() {
     workspace.queue.every((operation) => operation.competitor_id === active.id) &&
     workspace.queue.some((operation) => operation.scoring_window_revision !== state.scoringWindow?.revision ||
       operation.scoring_window_token !== state.scoringWindow?.token);
-  const current = state?.competitors.find(
+  const { divisions: practiceDivisions, eligible: practiceCompetitors, selected: selectedPracticeCompetitor, division: practiceDivision, options: practiceCompetitorOptions } =
+    practicePicker(practiceData?.competitors ?? [], practiceData?.assignments ?? [], profile?.id,
+      tab === "Performance" ? "performance" : "technical", selected, practiceDivisionSelection);
+  const current = (practiceScoring && scoringTab ? practiceCompetitors : state?.competitors)?.find(
     (c) => c.id === (selected ?? active?.id),
   );
   const teamTechnical = tab === "Technical" && current?.scoring_format === "team";
@@ -463,7 +471,6 @@ export default function Page() {
     division: current?.division ?? "", slot: currentRosterAssignment.roster_order,
     user_id: currentRosterAssignment.user_id, scoring_type: currentRosterAssignment.scoring_type,
   } : undefined);
-  const canEditNotes = !!current && !!currentAssignment && (profile?.role === "technical_judge" || profile?.role === "performance_judge");
   const technical = server
     ? tab !== "Performance"
     : assignmentScoringType(currentAssignment, profile) === "technical";
@@ -473,12 +480,15 @@ export default function Page() {
     : (state?.assignments ?? []).filter((assignment) => assignment.division === current?.division).map((assignment) => ({ ...assignment, display_name: undefined as string | undefined })))
     .filter((assignment) => assignmentScoringType(assignment, state?.profiles?.find((judge) => judge.id === assignment.user_id)) === (tab === "Performance" ? "performance" : "technical"))
     .sort((a, b) => a.slot - b.slot);
-  const selectedJudgeId = server && !practiceScoring
-    ? (tab === "Performance" ? performanceViewJudgeId : technicalViewJudgeId)
+  const selectedJudgeId = server
+    ? (tab === "Performance" ? performanceViewJudgeId : technicalViewJudgeId) || profile?.id || ""
     : profile?.id ?? "";
   const viewingJudgeId = currentRoleAssignments.some((assignment) => assignment.user_id === selectedJudgeId)
     ? selectedJudgeId
     : currentRoleAssignments[0]?.user_id ?? selectedJudgeId;
+  const canEditNotes = !!current && !!currentAssignment && viewingJudgeId === profile?.id &&
+    assignmentScoringType(currentAssignment, profile) === (tab === "Performance" ? "performance" : "technical") &&
+    (profile?.role === "technical_judge" || profile?.role === "performance_judge" || resultsAuthorized);
   const own = state?.submissions.find(
     (s) => s.competitor_id === current?.id && s.user_id === profile?.id,
   );
@@ -494,6 +504,7 @@ export default function Page() {
   const canScore =
     !!profile &&
     isAssignedJudge(profile) &&
+    viewingJudgeId === profile.id &&
     !!currentAssignment &&
     assignmentScoringType(currentAssignment, profile) === (tab === "Performance" ? "performance" : "technical") &&
     !!current &&
@@ -502,7 +513,7 @@ export default function Page() {
     !current.archived &&
     (practiceScoring || (current.status === "active" && !submissionSubmitted));
   const canViewCurrentPerformancePoints = canViewLivePerformancePoints(displayed) ||
-    (tab === "Performance" && profile?.role === "performance_judge" && canScore);
+    (tab === "Performance" && canScore && (profile?.role === "performance_judge" || resultsAuthorized));
   const allDivisions = Array.from(new Set([
     ...(state ? state.divisions ?? [] : divisions),
     ...(state?.competitors.map((c) => c.division) ?? []),
@@ -893,7 +904,7 @@ export default function Page() {
     window.addEventListener("online", update);
     return () => { clearInterval(timer); window.removeEventListener("online", update); if (channel) void supabase?.removeChannel(channel); };
   }, [officialState?.profile.id, refreshPractice]);
-  useEffect(() => { setSelected(null); }, [practiceData?.practice]);
+  useEffect(() => { setSelected(null); setPracticeDivisionSelection(""); }, [practiceData?.practice]);
   const sync = useCallback(async () => {
     if (practiceData?.practice || demo || busy.current || !navigator.onLine || !ref.current?.queue.length)
       return;
@@ -2276,7 +2287,7 @@ export default function Page() {
                 <span className="session-tag">
                   <Radio size={14} /> LIVE SESSION
                 </span>
-                {tab === "Technical" && (
+                {tab === "Technical" && !teamTechnical && (
                   <button onClick={() => openSettingsSection("hotkeys")}>
                     <Keyboard size={16} /> Hotkeys <kbd>?</kbd>
                   </button>
@@ -2292,10 +2303,16 @@ export default function Page() {
         </div>
         {practiceScoring && (tab === "Technical" || tab === "Performance") && (
           <section className="panel practice-mode-banner">
-            <label>Practice competitor <select value={selected ?? ""} onChange={e => { setSelected(e.target.value || null); clear(); }}>
-              <option value="">Select a competitor</option>
-              {practiceData?.competitors.filter(c => practiceData.assignments?.some(a => a.user_id === profile?.id && a.division === c.division && a.scoring_type === (tab === "Technical" ? "technical" : "performance"))).map(c => <option key={c.id} value={c.id}>{c.division} · {c.name}</option>)}
+            <div className="practice-competitor-selectors">
+            <label>Division <select value={practiceDivision} onChange={e => { setPracticeDivisionSelection(e.target.value); setSelected(null); clear(); }}>
+              {!practiceDivisions.length && <option value="">No assigned divisions</option>}
+              {practiceDivisions.map(division => <option key={division} value={division}>{division}</option>)}
             </select></label>
+            <label>Competitor <select value={selectedPracticeCompetitor?.id ?? ""} onChange={e => { setSelected(e.target.value || null); clear(); }} disabled={!practiceDivision}>
+              <option value="">Select a competitor</option>
+              {practiceCompetitorOptions.map(c => <option key={c.id} value={c.id}>{c.position}. {c.name}</option>)}
+            </select></label>
+            </div>
             {practiceSaving && <span>Saving practice score…</span>}
             {!online && <span>Reconnect to score in Practice Mode.</span>}
           </section>
@@ -2406,7 +2423,7 @@ export default function Page() {
                 </b>
               </div>
               <div className="strip-actions">
-                {server && !practiceScoring && (
+                {server && (
                   <label>
                     View judge{" "}
                     <select
@@ -2481,7 +2498,7 @@ export default function Page() {
                 )}
               </section>
             )}
-            <div className={canEditNotes ? "scoring-with-notes" : undefined}>
+            <div className="scoring-with-notes">
             <div className="scoring-main-area">
             {teamTechnical ? (
               <TeamTechnical key={`${current?.id}:${viewingJudgeId}:${displayed?.version ?? 0}`} submission={displayed} editable={canScore} revealPoints={canViewPoints}
@@ -2889,7 +2906,10 @@ export default function Page() {
               </div>
             )}
             </div>
-            {canEditNotes && current && profile && <JudgeNotesPanel key={`${profile.id}:${current.id}:${practiceScoring}`} userId={profile.id} competitorId={current.id} practice={practiceScoring} modeRevision={practiceData?.revision} />}
+            {canEditNotes && current && profile ? <JudgeNotesPanel key={`${profile.id}:${current.id}:${practiceScoring}`} userId={profile.id} competitorId={current.id} practice={practiceScoring} modeRevision={practiceData?.revision} /> :
+              <ReadOnlyJudgeNotes practice={practiceScoring}
+                note={resultsAuthorized && current ? notesForView.find(note => note.competitor_id === current.id && note.user_id === viewingJudgeId && note.scoring_type === (tab === "Performance" ? "performance" : "technical"))?.note : undefined}
+                message={!current ? "Notes will be available when a competitor is selected." : resultsAuthorized ? reviewNotesError || (notesLoaded ? "No notes recorded for this judge." : "Loading judge notes…") : "Notes are available for your assigned competitors."} />}
             </div>
             <section className="up-next">
               <span className="eyebrow">UP NEXT</span>

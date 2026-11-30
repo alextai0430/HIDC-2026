@@ -2942,6 +2942,7 @@ select {
 .practice-mode-banner textarea { min-height: 80px; padding: 8px; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 5px; resize: vertical; }
 .practice-mode-banner button { justify-self: start; }
 .practice-mode-banner p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.practice-competitor-selectors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .handbook-heading { gap: 14px; }
 .handbook-heading h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; }
 .handbook-open-link { display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); color: var(--text); font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }
@@ -2996,10 +2997,19 @@ select {
 .judge-notes-body { display: grid; gap: 10px; padding: 14px; }
 .judge-notes-body textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; color: var(--text); background: var(--field-bg); border: 1px solid var(--field-border); border-radius: 6px; padding: 10px; }
 .judge-notes-body small { overflow-wrap: anywhere; color: var(--muted); }
+.judge-note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .judge-note-review { border-top: 1px solid var(--border); padding: 14px 18px; }
 .judge-note-review p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
-@media (min-width: 1250px) {
+@media (min-width: 1024px) {
   .scoring-with-notes { grid-template-columns: minmax(0, 1fr) minmax(210px, 260px); }
   .scoring-with-notes .technical-layout { grid-template-columns: minmax(140px, 190px) minmax(0, 1fr); gap: 12px; }
   .scoring-with-notes .performance-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 1024px) and (max-width: 1249px) {
+  .scoring-with-notes .technical-layout { display: flex; flex-direction: column-reverse; }
+  .scoring-with-notes .judge-notes-panel { position: sticky; top: 12px; }
+}
+@media (max-width: 1023px) {
+  .scoring-with-notes .judge-notes-panel { grid-row: 1; }
+  .scoring-with-notes .judge-notes-body textarea { max-height: 150px; }
 }

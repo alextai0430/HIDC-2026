@@ -234,10 +234,14 @@ export function scoreDetailsExportContent(
         if (submission) {
           metric("Difficulty", point(team?.difficulty));
           metric("Saved maximum", point(team?.maximum));
-          metric("Execution", revealPoints ? `${team?.execution ?? ""} × ${point(submission.execution_multiplier)}` : "***");
-          metric("Deductions", revealPoints ? team?.deductions.join(" + ") || "None" : "***");
-          metric("Deduction total", point(submission.deduction_total));
-          metric("Notes", revealPoints ? team?.notes ?? "" : "***");
+          if (team && "deductions" in team) {
+            metric("Legacy execution", revealPoints ? `${team.execution} × ${point(submission.execution_multiplier)}` : "***");
+            metric("Legacy deductions", revealPoints ? team.deductions.join(" + ") || "None" : "***");
+            metric("Deduction total", point(submission.deduction_total));
+            if (team.notes) metric("Legacy notes", revealPoints ? team.notes : "***");
+          } else {
+            metric("Execution /50", point(team?.execution as number | undefined));
+          }
           metric("Technical Total", point(submission.total));
           metric("Normalized percentage", point(submission.normalized_percentage == null ? null : submission.normalized_percentage * 100));
           metric("Judge equivalent /70", point(submission.normalized_percentage == null ? null : submission.normalized_percentage * 70));

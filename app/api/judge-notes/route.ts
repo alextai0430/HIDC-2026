@@ -17,7 +17,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const { client, profile } = await identity(req);
-    if (!profile.active || !["technical_judge", "performance_judge"].includes(profile.role)) throw new HttpError("Only assigned judges can edit their own notes", 403);
+    if (!profile.active || (!["technical_judge", "performance_judge"].includes(profile.role) && !canViewOrganizerResults(profile))) throw new HttpError("Only assigned judges can edit their own notes", 403);
     const input = z.object({
       competitor_id: z.string().uuid(), practice: z.boolean(), mode_revision: z.string().uuid(),
       note: z.string().max(8000), expected_revision: z.number().int().nonnegative(),

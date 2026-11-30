@@ -99,3 +99,14 @@ export default function JudgeNotesPanel({ userId, competitorId, practice, modeRe
     </div>
   </aside>;
 }
+
+export function ReadOnlyJudgeNotes({ practice, note, message }: {
+  practice: boolean; note?: string; message: string;
+}) {
+  return <aside className="panel judge-notes-panel">
+    <div className="panel-heading"><h3>{practice ? "Practice Notes" : "Judge Notes"}</h3></div>
+    <div className="judge-notes-body">
+      {note ? <p className="judge-note-text">{note}</p> : <p className="muted">{message}</p>}
+    </div>
+  </aside>;
+}

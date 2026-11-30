@@ -6,7 +6,7 @@ import {
   type ScoringRules,
   type Submission,
 } from "./model";
-import { canManage } from "./access";
+import { canManage, canViewOrganizerResults } from "./access";
 import { eventScore, total, submissionMaximum, normalizedPercentage } from "./scoring";
 
 export function ownSubmissions(profile: Profile, submissions: Submission[]) {
@@ -20,7 +20,7 @@ export function isPerformanceSubmission(submission: Submission) {
 // Performance judges may see only their own live Performance score. Score
 // Details and exports keep their separate Admin/Show Points masking rules.
 export function canViewOwnPerformancePoints(profile: Profile, submission: Submission) {
-  return profile.role === "performance_judge" &&
+  return (profile.role === "performance_judge" || canViewOrganizerResults(profile)) &&
     submission.user_id === profile.id && isPerformanceSubmission(submission);
 }
 
@@ -43,7 +43,7 @@ export function stateSubmissionForProfile(
       total: raw,
       score_maximum: maximum,
       normalized_percentage: normalizedPercentage(raw, maximum),
-      ...(submission.team_score ? {
+      ...(submission.team_score && "deductions" in submission.team_score ? {
         execution_multiplier: rules.executions[submission.team_score.execution],
         deduction_total: submission.team_score.deductions.reduce((sum, d) => sum + (rules.deductions[d] ?? 0), 0),
       } : {}),
