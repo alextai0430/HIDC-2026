@@ -132,12 +132,29 @@ function contrast(a: string, b: string) {
 }
 
 test("all appearance choices have safe values for every theme combination", () => {
-  assert.equal(appearanceTemplates.length, 5);
+  assert.deepEqual(appearanceTemplates.map(({ id }) => id), ["control-room", "sidebar-workspace"]);
   assert.equal(appearanceSchemes.length, 35);
   assert.equal(appearanceFonts.length, 20);
   assert.equal(new Set(appearanceFonts.map((font) => font.css)).size, appearanceFonts.length);
   assert.ok(isAppearancePreferences(defaultAppearance));
   assert.deepEqual(normalizeAppearancePreferences({ template: "control-room", scheme: "hidc-navy", font: "system-ui", mode: "light" }), defaultAppearance);
+  for (const template of ["classic-panel", "focus-mode", "minimal-scoreboard"] as const) {
+    assert.ok(!new Set<string>(appearanceTemplates.map(({ id }) => id)).has(template));
+    assert.deepEqual(normalizeAppearancePreferences({
+      ...defaultAppearance,
+      template,
+      scheme: "arctic",
+      font: "atkinson-hyperlegible",
+      mode: "dark",
+      sidebarCollapsed: true,
+    }), {
+      ...defaultAppearance,
+      scheme: "arctic",
+      font: "atkinson-hyperlegible",
+      mode: "dark",
+      sidebarCollapsed: true,
+    });
+  }
   for (const mode of ["light", "dark"] as const) {
     assert.ok(new Set(appearanceSchemes.map((scheme) => appearanceTokens(scheme.id, mode)["--bg"])).size >= 34, `${mode} backgrounds are visually distinct`);
     assert.ok(new Set(appearanceSchemes.map((scheme) => appearanceTokens(scheme.id, mode)["--panel2"])).size >= 34, `${mode} input/panel surfaces are visually distinct`);
@@ -202,7 +219,7 @@ test("appearance API serves and saves only the signed-in profile, without accept
   const secondUpdatedAt = new Date(Date.now() + 60_000).toISOString();
   const thirdUpdatedAt = new Date(Date.now() + 90_000).toISOString();
   const firstChoice: AppearancePreferences = {
-    template: "focus-mode", scheme: "arctic", font: "atkinson-hyperlegible", mode: "dark", sidebarCollapsed: false,
+    template: "sidebar-workspace", scheme: "arctic", font: "atkinson-hyperlegible", mode: "dark", sidebarCollapsed: false,
   };
   const saved = await fixture.handlers.PATCH(request("PATCH", {
     preferences: firstChoice,
@@ -228,7 +245,7 @@ test("appearance API serves and saves only the signed-in profile, without accept
   for (const id of ["alexandertai", "organizer"]) {
     fixture.actor = actor(id);
     const updated = await fixture.handlers.PATCH(request("PATCH", {
-      preferences: { ...firstChoice, template: "classic-panel" },
+      preferences: { ...firstChoice, template: "control-room" },
       updatedAt: id === "alexandertai" ? secondUpdatedAt : thirdUpdatedAt,
     }));
     assert.equal(updated.status, 200);

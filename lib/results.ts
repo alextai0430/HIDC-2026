@@ -1,4 +1,4 @@
-import { categories, deductions, type Competitor, type Event, type Ranking, type Submission } from "./model";
+import { categories, deductions, type Competitor, type Event, type Ranking, type Submission, type JudgeNote } from "./model";
 import { formatTechnicalLevel } from "./technical-controls";
 
 export type ScoringType = "technical" | "performance";
@@ -46,14 +46,33 @@ export function scoreForAssignedJudge(ranking: Ranking, judge: ResultsJudge): nu
   return (judge.scoring_type === "technical" ? ranking.technical[index] : ranking.performance[index]) ?? null;
 }
 
+export function judgeNormalization(ranking: Ranking, judge: ResultsJudge) {
+  const index = (ranking.judges ?? []).filter(row => row.scoring_type === judge.scoring_type)
+    .sort(compareJudges).findIndex(row => row.user_id === judge.user_id);
+  const technical = judge.scoring_type === "technical";
+  return {
+    maximum: (technical ? ranking.technicalMaximums : ranking.performanceMaximums)?.[index] ?? null,
+    percentage: (technical ? ranking.technicalPercentages : ranking.performancePercentages)?.[index] ?? null,
+  };
+}
+export function formatJudgeResult(ranking: Ranking, judge: ResultsJudge) {
+  const score = scoreForAssignedJudge(ranking, judge);
+  if (score === null) return "—";
+  const { maximum, percentage } = judgeNormalization(ranking, judge);
+  const fmt = (n: number) => Number(n.toFixed(3));
+  return maximum === null ? String(fmt(score)) : `${fmt(score)} / ${fmt(maximum)}${percentage === null ? "" : ` · ${fmt(percentage * 100)}%`}`;
+}
+
 function selectedScore(ranking: Ranking, view: ResultsView): number | null {
   if (ranking.dq) return 0;
   if (view === "overall") return ranking.final;
-  if (view === "technical") return ranking.raw;
+  if (view === "technical") return ranking.competitor.scoring_format === "team" ? ranking.technicalPercentage == null ? null : ranking.technicalPercentage * 70 : ranking.raw;
   if (view === "performance") return ranking.average;
   const [, scoringType, userId] = view.split(":") as [string, ScoringType, string];
   const judge = ranking.judges?.find((row) => row.user_id === userId && row.scoring_type === scoringType);
-  return judge ? scoreForAssignedJudge(ranking, judge) : null;
+  if (!judge) return null;
+  const { percentage } = judgeNormalization(ranking, judge);
+  return percentage === null ? scoreForAssignedJudge(ranking, judge) : percentage * 100;
 }
 
 /** Ranks just one division and the selected aggregate or individual score view. */
@@ -80,10 +99,10 @@ export function rankDivisionView(rankings: Ranking[], division: string, view: Re
   });
 }
 
-export function resultsViewLabel(view: ResultsView, judges: ResultsJudge[]) {
+export function resultsViewLabel(view: ResultsView, judges: ResultsJudge[], team = false) {
   if (view === "overall") return "Overall · Weighted Final";
-  if (view === "technical") return "Technical · Average raw";
-  if (view === "performance") return "Performance · Average raw";
+  if (view === "technical") return team ? "Technical · Weighted /70" : "Technical · Average raw";
+  if (view === "performance") return "Performance · Weighted /30";
   const [, scoringType, userId] = view.split(":") as [string, ScoringType, string];
   const judge = judges.find((row) => row.user_id === userId && row.scoring_type === scoringType);
   return `${scoringType === "technical" ? "Technical" : "Performance"} · Judge ${judge?.roster_order ?? "—"}`;
@@ -96,14 +115,21 @@ export function rankingResultsExportRows(rows: ResultsRow[], judges: ResultsJudg
   return rows.map((row) => ({
     Rank: row.viewRank ?? "Pending",
     Competitor: row.competitor.name,
-    View: resultsViewLabel(view, judges),
+    View: resultsViewLabel(view, judges, row.competitor.scoring_format === "team"),
     "View score": rounded(row.viewScore),
-    ...Object.fromEntries(judges.map((judge) => [
-      `${judge.scoring_type === "technical" ? "Technical" : "Performance"} · Judge ${judge.roster_order}`,
-      rounded(scoreForAssignedJudge(row, judge)),
-    ])),
+    ...Object.fromEntries(judges.flatMap((judge) => {
+      const label = `${judge.scoring_type === "technical" ? "Technical" : "Performance"} · Judge ${judge.roster_order}`;
+      const { maximum, percentage } = judgeNormalization(row, judge);
+      return [
+        [label, rounded(scoreForAssignedJudge(row, judge))],
+        ...(judge.scoring_type === "performance" || row.competitor.scoring_format === "team"
+          ? [[label + " maximum", rounded(maximum)], [label + " normalized %", rounded(percentage === null ? null : percentage * 100)]] : []),
+      ];
+    })),
     "Average Technical raw": rounded(row.raw),
+    ...(row.competitor.scoring_format === "team" ? { "Average normalized Technical %": rounded(row.technicalPercentage == null ? null : row.technicalPercentage * 100) } : {}),
     "Normalized Technical /70": rounded(row.scaled),
+    "Average normalized Performance %": rounded(row.performancePercentage == null ? null : row.performancePercentage * 100),
     "Average Performance /30": rounded(row.average),
     "Weighted Final /100": rounded(row.final),
     Status: row.dq ? "DQ" : row.complete ? "Complete" : "Pending",
@@ -139,8 +165,15 @@ export function scoreDetailsForCompetitor(
   competitorId: string,
   judges: ResultsJudge[],
   submissions: Submission[],
+  notes: JudgeNote[] = [],
 ): ScoreDetailsJudgeRow[] {
-  return [...judges].sort(compareJudges).map((judge) => ({
+  const roster = [...judges];
+  for (const note of notes) {
+    if (note.competitor_id === competitorId && !roster.some(judge => judge.user_id === note.user_id && judge.scoring_type === note.scoring_type)) {
+      roster.push({ user_id: note.user_id, scoring_type: note.scoring_type, roster_order: note.roster_order });
+    }
+  }
+  return roster.sort(compareJudges).map((judge) => ({
     judge,
     submission: submissions.find((row) => row.competitor_id === competitorId &&
       (row.user_id === judge.user_id || row.historical_user_id === judge.user_id) && row.scoring_type === judge.scoring_type) ?? null,
@@ -156,6 +189,9 @@ export function compactTechnicalNotation(event: Event) {
 export type ScoreDetailsExportSection = {
   competitor: Competitor;
   judgeRows: ScoreDetailsJudgeRow[];
+  ranking?: Ranking;
+  notes?: JudgeNote[];
+  practice?: boolean;
 };
 
 /** Builds consistent CSV-style sections for one or many competitors and judges. */
@@ -178,13 +214,7 @@ export function scoreDetailsExportContent(
   const point = (value: number | null | undefined) => revealPoints
     ? value == null ? "" : Number(value.toFixed(3))
     : "***";
-  const submittedAt = (value?: string | null) => {
-    if (!value) return "";
-    const parsed = Date.parse(value);
-    return Number.isNaN(parsed) ? value : new Date(parsed).toISOString();
-  };
-
-  sections.forEach(({ competitor, judgeRows }, sectionIndex) => {
+  sections.forEach(({ competitor, judgeRows, ranking, notes = [], practice = false }, sectionIndex) => {
     if (sectionIndex > 0 && lines.at(-1) !== separator) lines.push(separator);
     judgeRows.forEach(({ judge, submission }) => {
       const scoringLabel = judge.scoring_type === "technical" ? "Technical" : "Performance";
@@ -194,9 +224,25 @@ export function scoreDetailsExportContent(
       metadataRow("Competitor", competitor.name);
       metadataRow("Judge", `Judge ${judge.roster_order}`);
       metadataRow("Judge Category", scoringLabel);
-      metadataRow("Submitted At", submittedAt(submission?.submitted_at));
+      metadataRow("Division", competitor.division);
+      metadataRow("Mode", practice ? "Practice" : "Competition");
 
-      if (judge.scoring_type === "technical") {
+      const metric = (label: string, value: unknown) => metadataRow(label, String(value ?? ""));
+      if (judge.scoring_type === "technical" && competitor.scoring_format === "team") {
+        lines.push("TEAM TECHNICAL SCORES");
+        const team = submission?.team_score;
+        if (submission) {
+          metric("Difficulty", point(team?.difficulty));
+          metric("Saved maximum", point(team?.maximum));
+          metric("Execution", revealPoints ? `${team?.execution ?? ""} × ${point(submission.execution_multiplier)}` : "***");
+          metric("Deductions", revealPoints ? team?.deductions.join(" + ") || "None" : "***");
+          metric("Deduction total", point(submission.deduction_total));
+          metric("Notes", revealPoints ? team?.notes ?? "" : "***");
+          metric("Technical Total", point(submission.total));
+          metric("Normalized percentage", point(submission.normalized_percentage == null ? null : submission.normalized_percentage * 100));
+          metric("Judge equivalent /70", point(submission.normalized_percentage == null ? null : submission.normalized_percentage * 70));
+        } else metric("Technical Total", "Not submitted");
+      } else if (judge.scoring_type === "technical") {
         lines.push("TECHNICAL SCORES");
         const events = submission?.events ?? [];
         if (format === "txt") lines.push(pipeRow(["#", "Trick / deduction", "Final"]));
@@ -227,9 +273,29 @@ export function scoreDetailsExportContent(
         lines.push(format === "txt"
           ? pipeRow(["Performance Total", submission ? point(calculatedTotal) : "Not submitted"])
           : `Performance Total: ${submission ? point(calculatedTotal) : "Not submitted"}`);
+        if (submission) {
+          metric("Saved maximum", point(submission.score_maximum ?? 30));
+          metric("Normalized percentage", point(submission.normalized_percentage == null ? (calculatedTotal ?? 0) / (submission.score_maximum ?? 30) * 100 : submission.normalized_percentage * 100));
+        }
+      }
+      const note = notes.find(n => n.user_id === judge.user_id && n.scoring_type === judge.scoring_type && n.practice === practice && n.competitor_id === competitor.id);
+      if (note?.note && revealPoints) {
+        lines.push(practice ? "PRACTICE JUDGE NOTES" : "COMPETITION JUDGE NOTES");
+        if (format === "txt") lines.push(...note.note.split(/\r?\n/).map(line => `  ${line}`));
+        else lines.push(row(["Notes", note.note]));
       }
       lines.push(separator);
     });
+    if (ranking && revealPoints) {
+      lines.push("DIVISION RESULT");
+      const summary = (label: string, value: number | null | undefined) => lines.push(format === "txt" ? pipeRow([label, point(value)]) : row([`${label}: ${point(value)}`]));
+      if (competitor.scoring_format === "team") summary("Average normalized Technical %", ranking.technicalPercentage == null ? null : ranking.technicalPercentage * 100);
+      summary("Technical component /70", ranking.scaled);
+      summary("Average normalized Performance %", ranking.performancePercentage == null ? null : ranking.performancePercentage * 100);
+      summary("Performance component /30", ranking.average);
+      summary("Weighted Final /100", ranking.final);
+      lines.push(separator);
+    }
   });
   return lines.join("\r\n");
 }

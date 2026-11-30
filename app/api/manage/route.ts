@@ -82,6 +82,7 @@ export async function POST(req: Request) {
     } else if (action === "division") {
       const input = z.object({
         name: z.string().trim().min(1).max(80),
+        scoring_format: z.enum(["solo", "team"]),
         assignments: z.array(z.object({
           slot: z.number().int().min(1).max(10),
           user_id: z.string().uuid(),
@@ -92,6 +93,7 @@ export async function POST(req: Request) {
         p_actor: profile.id,
         p_division: input.name,
         p_assignments: input.assignments,
+        p_scoring_format: input.scoring_format,
       });
       if (error) throw new Error(error.message);
     } else if (action === "remove_division") {

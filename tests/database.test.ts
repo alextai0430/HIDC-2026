@@ -511,19 +511,26 @@ test("PostgreSQL migration enforces RLS, lifecycle, deduplication, versions and 
   // Migrate global account slots to roles; division assignments retain their own scoring group.
   await db.exec(migration("_role_model_and_account_lifecycle.sql"));
   await db.exec(migration("_execution_scoring_workflow.sql"));
+  await db.exec(migration("_execution_e4_multiplier.sql"));
   await db.exec(migration("_lock_submitted_scores.sql"));
   const executionConfig = await db.query<{ revision: number; data_revision: number; rules: Record<string, any> }>(
     "select revision,data_revision,rules from scoring_configuration where config_id='global'",
   );
-  assert.equal(executionConfig.rows[0].revision, 3);
-  assert.deepEqual(executionConfig.rows[0].rules.executions, { E0: 1, "E-1": 0.9, "E-2": 0.8, "E-3": 0.7 });
+  assert.equal(executionConfig.rows[0].revision, 4);
+  assert.deepEqual(executionConfig.rows[0].rules.executions, { E0: 1, "E-1": 0.9, "E-2": 0.8, "E-3": 0.7, "E-4": 0.6 });
   const executionRules = structuredClone(executionConfig.rows[0].rules);
+  const missingExecution = structuredClone(executionRules);
+  delete missingExecution.executions["E-4"];
+  await assert.rejects(db.query(
+    "select public.update_scoring_configuration($1,$2,$3,$4,$5) as result",
+    [admin, executionConfig.rows[0].revision, executionConfig.rows[0].data_revision, JSON.stringify(missingExecution), JSON.stringify({ technicalEventValues: 0 })],
+  ), /Invalid technical point configuration/);
   executionRules.executions["E-2"] = 0.5;
   const executionUpdate = await db.query<{ result: Record<string, any> }>(
     "select public.update_scoring_configuration($1,$2,$3,$4,$5) as result",
     [admin, executionConfig.rows[0].revision, executionConfig.rows[0].data_revision, JSON.stringify(executionRules), JSON.stringify({ technicalEventValues: 1 })],
   );
-  assert.equal(executionUpdate.rows[0].result.revision, 4);
+  assert.equal(executionUpdate.rows[0].result.revision, 5);
   assert.deepEqual(executionUpdate.rows[0].result.impact, { technicalEventValues: 1 });
   const executionAudit = await db.query<{ next: Record<string, any> }>(
     "select next from audit where action='scoring_configuration_update' and user_id=$1 order by id desc limit 1",
@@ -531,6 +538,19 @@ test("PostgreSQL migration enforces RLS, lifecycle, deduplication, versions and 
   );
   assert.deepEqual(executionAudit.rows[0].next.affected_rules, ["execution:E-2"]);
   assert.equal(executionAudit.rows[0].next.recalculation.performed, true);
+  const e4Rules = structuredClone(executionUpdate.rows[0].result.rules);
+  e4Rules.executions["E-4"] = 0.5;
+  const e4Update = await db.query<{ result: Record<string, any> }>(
+    "select public.update_scoring_configuration($1,$2,$3,$4,$5) as result",
+    [admin, executionUpdate.rows[0].result.revision, executionConfig.rows[0].data_revision, JSON.stringify(e4Rules), JSON.stringify({ technicalEventValues: 1 })],
+  );
+  assert.equal(e4Update.rows[0].result.revision, 6);
+  assert.equal(e4Update.rows[0].result.rules.executions["E-4"], 0.5);
+  const e4Audit = await db.query<{ next: Record<string, any> }>(
+    "select next from audit where action='scoring_configuration_update' and user_id=$1 order by id desc limit 1",
+    [admin],
+  );
+  assert.deepEqual(e4Audit.rows[0].next.affected_rules, ["execution:E-4"]);
   const migratedRoles = await db.query<{ id: string; role: string }>(
     "select id,role from profiles where id=any($1::uuid[]) order by id",
     [[user, other, admin]],
@@ -1105,5 +1125,58 @@ test("PostgreSQL migration enforces RLS, lifecycle, deduplication, versions and 
   await assert.rejects(db.query("select * from competitor_judges"), /permission denied/);
   await assert.rejects(db.query("select delete_division($1,$2,$3)", [admin, "Preserved Division", "DELETE DIVISION"]), /permission denied/);
   await db.exec("reset role");
+  // Apply the forward migration to the fully populated legacy schema.
+  await db.exec(migration("_judge_score_normalization.sql"));
+  const normalizedDivision = "Explicit Team Test";
+  const normalizedCompetitor = crypto.randomUUID();
+  const normalizedRoster = makeAssignments([technicalFour], [performanceTwo]);
+  await db.query("select create_division_with_roster($1,$2,$3,$4)", [admin, normalizedDivision, JSON.stringify(normalizedRoster), "team"]);
+  await db.query("select manage_competitor($1,'save',$2,false)", [admin, JSON.stringify({ id: normalizedCompetitor, name: "Team Test", division: normalizedDivision, position: 1, status: "upcoming", dq: false, archived: false })]);
+  assert.equal((await db.query<{ scoring_format: string }>("select scoring_format from competitors where id=$1", [normalizedCompetitor])).rows[0].scoring_format, "team");
+  await assert.rejects(db.query("update divisions set scoring_format='solo' where name=$1", [normalizedDivision]), /frozen/);
+  await db.query("select manage_competitor($1,'activate',$2,false)", [admin, JSON.stringify({ id: normalizedCompetitor })]);
+  const teamWindow = await issueWindow(normalizedCompetitor, technicalFour);
+  const performanceWindow = await issueWindow(normalizedCompetitor, performanceTwo);
+  const teamScore = { difficulty: 80, maximum: 100, execution: "E-4", deductions: ["Tangle"], notes: "Team test" };
+  await assert.rejects(applyWindowed(technicalFour, normalizedCompetitor, teamWindow, 0, "finish", { finished: true }), /Save a Team Technical score/);
+  await assert.rejects(applyWindowed(technicalFour, normalizedCompetitor, teamWindow, 0, "team_score", { ...teamScore, maximum: 0 }), /Invalid Team Technical score or maximum/);
+  await applyWindowed(technicalFour, normalizedCompetitor, teamWindow, 0, "team_score", teamScore);
+  await applyWindowed(technicalFour, normalizedCompetitor, teamWindow, 1, "finish", { finished: true });
+  await applyWindowed(performanceTwo, normalizedCompetitor, performanceWindow, 0, "performance", { patches: [{ index: 0, value: 4.5 }] });
+  await applyWindowed(performanceTwo, normalizedCompetitor, performanceWindow, 1, "finish", { finished: true });
+  const officialTeam = (await db.query<Submission>("select * from submissions where competitor_id=$1 order by slot", [normalizedCompetitor])).rows;
+  assert.deepEqual(officialTeam[0].team_score, teamScore);
+  assert.equal(Number(officialTeam[0].score_maximum), 100);
+  assert.equal(Number(officialTeam[1].score_maximum), 30);
+  const teamPracticeRevision = crypto.randomUUID();
+  await db.query("update competition_mode set practice=true,revision=$1", [teamPracticeRevision]);
+  const teamPractice = (user: string, version: number, kind: string, payload: object) =>
+    db.query("select apply_practice_score($1,$2,$3,$4,$5,$6,$7)", [user, crypto.randomUUID(), normalizedCompetitor, version, kind, JSON.stringify(payload), teamPracticeRevision]);
+  await teamPractice(technicalFour, 0, "team_score", { ...teamScore, difficulty: 40, maximum: 50 });
+  await teamPractice(technicalFour, 1, "finish", { finished: true });
+  await teamPractice(performanceTwo, 0, "performance", { patches: [{ index: 1, value: 5 }] });
+  await teamPractice(performanceTwo, 1, "finish", { finished: true });
+  const practiceTeam = (await db.query<Submission>("select * from practice_submissions where competitor_id=$1 order by slot", [normalizedCompetitor])).rows;
+  assert.equal(Number(practiceTeam[0].score_maximum), 50);
+  assert.equal(Number(practiceTeam[1].score_maximum), 30);
+  assert.deepEqual((await db.query("select * from submissions where competitor_id=$1 order by slot", [normalizedCompetitor])).rows, officialTeam);
+  await db.exec(migration("_private_judge_notes.sql"));
+  const saveNote = (user: string, practice: boolean, revision: string, note: string, expected: number) =>
+    db.query<{ result: { note: string; revision: number; roster_order: number } }>("select save_judge_note($1,$2,$3,$4,$5,$6) as result", [user, normalizedCompetitor, practice, revision, note, expected]);
+  const practiceNote = await saveNote(technicalFour, true, teamPracticeRevision, "Practice note", 0);
+  assert.equal(practiceNote.rows[0].result.roster_order, 1);
+  const officialRevision = crypto.randomUUID();
+  await db.query("update competition_mode set practice=false,revision=$1", [officialRevision]);
+  await db.query("select manage_competitor($1,'lock',$2,false)", [admin, JSON.stringify({ id: normalizedCompetitor })]);
+  const noteText = 'Nice, clean routine. "Good control"\nFollow up.';
+  const firstNote = await saveNote(technicalFour, false, officialRevision, noteText, 0);
+  assert.equal(firstNote.rows[0].result.note, noteText);
+  assert.equal(firstNote.rows[0].result.revision, 1);
+  assert.equal((await saveNote(technicalFour, false, officialRevision, noteText, 0)).rows[0].result.revision, 1, "retry the same note without creating another revision");
+  assert.equal((await saveNote(technicalFour, false, officialRevision, "Updated note", 1)).rows[0].result.revision, 2);
+  await saveNote(performanceTwo, false, officialRevision, "Performance note", 0);
+  assert.equal((await db.query<{ count: number }>("select count(*)::int as count from judge_notes where competitor_id=$1", [normalizedCompetitor])).rows[0].count, 3);
+  assert.deepEqual((await db.query("select * from submissions where competitor_id=$1 order by slot", [normalizedCompetitor])).rows, officialTeam);
+  assert.deepEqual((await db.query("select * from practice_submissions where competitor_id=$1 order by slot", [normalizedCompetitor])).rows, practiceTeam);
   await db.close();
 });

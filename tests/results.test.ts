@@ -17,6 +17,23 @@ const competitor = (id: string, division = "Open", position = Number(id) || 1): 
   id, name: `Competitor ${id}`, division, position, status: "locked", dq: false, archived: false,
 });
 
+test("Score Details notes preserve commas, quotes, newlines, mode and judge numbers in both downloads", () => {
+  const target = competitor("1");
+  const judge: ResultsJudge = { user_id: "private-account-id", scoring_type: "technical", roster_order: 2 };
+  const note = { competitor_id: target.id, user_id: judge.user_id, practice: false, scoring_type: judge.scoring_type, roster_order: 2, note: 'Good, "clean" routine\nSecond line', revision: 1 };
+  const notes = [note, { ...note, practice: true, note: "Practice-only note" }];
+  const section = { competitor: target, judgeRows: scoreDetailsForCompetitor(target.id, [judge], [], notes), notes };
+  const csv = scoreDetailsExportContent([section, { ...section, competitor: competitor("2"), notes: [] }], true);
+  assert.match(csv, /Notes,"Good, ""clean"" routine\nSecond line"/);
+  assert.match(csv, /Judge: Judge 2/);
+  assert.match(csv, /COMPETITION JUDGE NOTES/);
+  assert.doesNotMatch(csv, /Practice-only note|private-account-id|Submitted At/);
+  const txt = scoreDetailsExportContent([section], true, "txt");
+  assert.match(txt, /COMPETITION JUDGE NOTES\r\n  Good, "clean" routine\r\n  Second line/);
+  assert.match(scoreDetailsExportContent([{ ...section, practice: true }], true, "txt"), /PRACTICE JUDGE NOTES\r\n  Practice-only note/);
+  assert.doesNotMatch(scoreDetailsExportContent([section], false), /clean.*routine/);
+});
+
 const ranking = (
   id: string,
   division: string,
@@ -109,7 +126,7 @@ test("ranking exports follow the selected division/view and never include judge 
   ];
   const exported = rankingResultsExportRows(visible, roster, "performance", true);
   assert.equal(exported[0].Rank, 1);
-  assert.equal(exported[0].View, "Performance · Average raw");
+  assert.equal(exported[0].View, "Performance · Weighted /30");
   assert.equal(exported[0]["Technical · Judge 1"], 12);
   assert.equal(exported[0]["Performance · Judge 2"], 18);
   assert.equal(exported[0]["Average Technical raw"], 12);
@@ -153,6 +170,7 @@ test("compact technical notation keeps category codes out of feature metadata an
   const trick: Event = { id: "trick", trick: "T 2D", level: 4, features: ["T1", "T2"], execution: "E0", at: "2026-11-01T12:01:00Z" };
   const deduction: Event = { id: "deduction", trick: "Tangle", level: 1, features: [], at: "2026-11-01T12:02:00Z" };
   assert.equal(compactTechnicalNotation(shuffle), "3D#L2E-2");
+  assert.equal(compactTechnicalNotation({ ...shuffle, execution: "E-4" }), "3D#L2E-4");
   assert.equal(compactTechnicalNotation(trick), "2DTL4E0");
   assert.equal(compactTechnicalNotation({ ...trick, level: 1.5 }), "2DTL1.5E0");
   assert.equal(compactTechnicalNotation(deduction), "Deduction · Tangle");
@@ -192,7 +210,9 @@ test("competitor details keep every assigned judge together and preserve event/c
   assert.equal(lines[0], "Competitor: Competitor 1");
   assert.equal(lines[1], "Judge: Judge 1");
   assert.equal(lines[2], "Judge Category: Technical");
-  assert.equal(lines[3], "Submitted At: 2026-11-01T12:03:00.000Z");
+  assert.equal(lines[3], "Division: Open");
+  assert.equal(lines[4], "Mode: Competition");
+  assert.doesNotMatch(exported, /2026-11-01T12:03:00/);
   assert.ok(lines.includes("1, #3DL2E-2: 12.34"));
   assert.ok(lines.includes("2, Unintentional Drop: -0.3"));
   assert.ok(lines.includes("3, F3DL1E0 [T1 + A]: 56.78"));
@@ -208,9 +228,36 @@ test("competitor details keep every assigned judge together and preserve event/c
   assert.ok(lines.includes("Technical Total: Not submitted"));
   assert.doesNotMatch(exported, /Historical Name Must Not Export|technical-1|performance-2|deleted-technical-3/);
   assert.doesNotMatch(exported, /2026-11-01T12:00:00Z|2026-11-01T12:01:00Z|2026-11-01T12:02:00Z/, "event timestamps are not exported");
-  assert.doesNotMatch(exported, /Normalized|Weighted Final/);
+  assert.match(exported, /Normalized percentage: 70/);
+  assert.doesNotMatch(exported, /Weighted Final/);
   const textExport = scoreDetailsExportContent([{ competitor: target, judgeRows: [grouped[0]] }], true, "txt");
   assert.match(textExport, /4 \| T2DL1\.5E0 \| 1\.5/);
+
+  const e4Export = scoreDetailsExportContent([{
+    competitor: target,
+    judgeRows: [{
+      ...grouped[0],
+      submission: {
+        ...technical,
+        events: [{ ...technical.events[0], trick: "T 2D", level: 1, execution: "E-4", value: 0.6 }],
+        total: 0.6,
+      },
+    }],
+  }], true);
+  assert.ok(e4Export.includes("1, T2DL1E-4: 0.6"), "CSV exports keep E-4 notation and the recalculated final value");
+  assert.ok(e4Export.includes("Technical Total: 0.6"));
+  const e4TextExport = scoreDetailsExportContent([{
+    competitor: target,
+    judgeRows: [{
+      ...grouped[0],
+      submission: {
+        ...technical,
+        events: [{ ...technical.events[0], trick: "T 2D", level: 1, execution: "E-4", value: 0.6 }],
+        total: 0.6,
+      },
+    }],
+  }], true, "txt");
+  assert.ok(e4TextExport.includes("1 | T2DL1E-4 | 0.6"), "TXT exports include E-4 and its final score");
 
   const masked = scoreDetailsExportContent([{ competitor: target, judgeRows: grouped }], false);
   assert.ok(masked.includes("1, #3DL2E-2: ***"));

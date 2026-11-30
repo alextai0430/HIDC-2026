@@ -1,4 +1,4 @@
-import { Competitor, Event, Ranking, Submission } from "./model";
+import { Competitor, Event, Ranking, Submission, PERFORMANCE_MAXIMUM, TeamScore } from "./model";
 import type { ScoringRules } from "./model";
 
 export function eventScore(e: Event, rules: ScoringRules) {
@@ -12,9 +12,23 @@ export function eventScore(e: Event, rules: ScoringRules) {
 }
 export function total(s: Submission, rules: ScoringRules) {
   if (s.dq) return 0;
+  if (s.scoring_type === "technical" && s.team_score) return teamTechnicalTotal(s.team_score, rules);
   if (s.scoring_type === "technical") return s.events.reduce((v, e) => v + eventScore(e, rules), 0);
   if (s.scoring_type === "performance") return s.performance.reduce((a, b) => a + b, 0);
   return 0;
+}
+export function teamTechnicalTotal(score: TeamScore, rules: ScoringRules) {
+  return Math.min(score.maximum, Math.max(0,
+    score.difficulty * rules.executions[score.execution] +
+    score.deductions.reduce((sum, deduction) => sum + (rules.deductions[deduction] ?? 0), 0)));
+}
+export function submissionMaximum(s: Submission): number | null {
+  return s.scoring_type === "performance" ? (s.score_maximum ?? PERFORMANCE_MAXIMUM)
+    : s.team_score?.maximum ?? null;
+}
+export function normalizedPercentage(raw: number, maximum: number | null): number | null {
+  return maximum !== null && Number.isFinite(maximum) && maximum > 0 &&
+    Number.isFinite(raw) && raw >= 0 && raw <= maximum ? raw / maximum : null;
 }
 export function rankGlobal(
   competitors: Competitor[],
@@ -51,6 +65,8 @@ export function rankGlobal(
           s.scoring_type === assignment.scoring_type && s.finished,
       ));
       const values = slots.map((s) => (s ? total(s, rules) : null));
+      const maxima = slots.map(s => s ? submissionMaximum(s) : null);
+      const percentages = values.map((value, index) => value === null ? null : normalizedPercentage(value, maxima[index]));
       const technicalIndexes = typedAssignments.flatMap((assignment, index) =>
         assignment.scoring_type === "technical" ? [index] : [],
       );
@@ -63,7 +79,8 @@ export function rankGlobal(
       const complete = eligibleIndexes.length >= 2 && eligibleIndexes.length <= 10 &&
         technicalIndexes.some((index) => typedAssignments[index].expected !== false) &&
         performanceIndexes.some((index) => typedAssignments[index].expected !== false) &&
-        eligibleIndexes.every((index) => Boolean(slots[index]));
+        eligibleIndexes.every((index) => Boolean(slots[index]) &&
+          (typedAssignments[index].scoring_type === "technical" && c.scoring_format !== "team" || percentages[index] !== null || slots[index]?.dq));
       const mean = (scores: (number | null)[]) => scores.length && scores.every((score) => score !== null)
         ? scores.reduce<number>((sum, score) => sum + (score ?? 0), 0) / scores.length
         : null;
@@ -82,9 +99,18 @@ export function rankGlobal(
         }),
         technical: technicalValues,
         performance: performanceValues,
+        technicalMaximums: technicalIndexes.map(index => maxima[index]),
+        performanceMaximums: performanceIndexes.map(index => maxima[index]),
+        technicalPercentages: technicalIndexes.map(index => percentages[index]),
+        performancePercentages: performanceIndexes.map(index => percentages[index]),
+        technicalPercentage: c.scoring_format === "team" ? mean(technicalIndexes.map(index => percentages[index])) : null,
+        performancePercentage: mean(performanceIndexes.map(index => percentages[index])),
         raw: mean(technicalIndexes.flatMap((index) => typedAssignments[index].expected === false ? [] : [values[index]])),
         scaled: null,
-        average: mean(performanceIndexes.flatMap((index) => typedAssignments[index].expected === false ? [] : [values[index]])),
+        average: (() => {
+          const percentage = mean(performanceIndexes.flatMap((index) => typedAssignments[index].expected === false ? [] : [percentages[index]]));
+          return percentage === null ? null : percentage * 30;
+        })(),
         final: null,
         complete,
         dq: c.dq || submissions.some((s) => s.competitor_id === c.id && s.dq),
@@ -102,7 +128,7 @@ export function rankGlobal(
         r.final = 0;
         r.scaled = 0;
       } else if (r.complete) {
-        r.scaled = max > 0 ? (Math.max(0, r.raw!) / max) * 70 : 0;
+        r.scaled = r.competitor.scoring_format === "team" ? (r.technicalPercentage ?? 0) * 70 : max > 0 ? (Math.max(0, r.raw!) / max) * 70 : 0;
         r.final = r.scaled + (r.average ?? 0);
       }
     }

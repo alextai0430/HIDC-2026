@@ -193,8 +193,8 @@ async function loadImpactData(client: any): Promise<{
   judgeRoster?: { competitor_id: string; user_id: string; scoring_type: "technical" | "performance"; expected: boolean }[];
 }> {
   let [scoreQuery, competitorQuery, assignmentQuery, rosterQuery] = await Promise.all([
-    client.from("submissions").select("id,competitor_id,user_id,historical_user_id,slot,scoring_type,events,finished,dq,performance,version,updated_at"),
-    client.from("competitors").select("id,name,division,position,status,dq,archived").order("position"),
+    client.from("submissions").select("id,competitor_id,user_id,historical_user_id,slot,scoring_type,events,finished,dq,performance,team_score,score_maximum,version,updated_at"),
+    client.from("competitors").select("id,name,division,position,status,dq,archived,scoring_format").order("position"),
     client.from("division_judges").select("division,slot,user_id,scoring_type"),
     client.from("competitor_judges").select("competitor_id,user_id,scoring_type,expected"),
   ]);

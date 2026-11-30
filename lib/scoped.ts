@@ -7,7 +7,7 @@ import {
   type Submission,
 } from "./model";
 import { canManage } from "./access";
-import { eventScore, total } from "./scoring";
+import { eventScore, total, submissionMaximum, normalizedPercentage } from "./scoring";
 
 export function ownSubmissions(profile: Profile, submissions: Submission[]) {
   return submissions.filter((s) => s.user_id === profile.id);
@@ -36,9 +36,17 @@ export function stateSubmissionForProfile(
   rules: ScoringRules,
 ): Submission {
   if (revealPoints) {
+    const raw = total(submission, rules);
+    const maximum = submissionMaximum(submission);
     return {
       ...submission,
-      total: total(submission, rules),
+      total: raw,
+      score_maximum: maximum,
+      normalized_percentage: normalizedPercentage(raw, maximum),
+      ...(submission.team_score ? {
+        execution_multiplier: rules.executions[submission.team_score.execution],
+        deduction_total: submission.team_score.deductions.reduce((sum, d) => sum + (rules.deductions[d] ?? 0), 0),
+      } : {}),
       events: submission.events.map((event) => ({
         ...event,
         value: eventScore(event, rules),
@@ -47,11 +55,17 @@ export function stateSubmissionForProfile(
   }
 
   const ownPerformance = canViewOwnPerformancePoints(profile, submission);
+  const ownTeam = submission.user_id === profile.id && submission.scoring_type === "technical";
   return {
     ...submission,
     performance: ownPerformance ? submission.performance : [],
     events: submission.events.map(({ value: _value, ...event }) => event),
     total: ownPerformance ? total(submission, rules) : undefined,
+    team_score: ownTeam ? submission.team_score : undefined,
+    score_maximum: ownPerformance || ownTeam ? submissionMaximum(submission) : undefined,
+    normalized_percentage: undefined,
+    execution_multiplier: undefined,
+    deduction_total: undefined,
   };
 }
 

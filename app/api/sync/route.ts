@@ -4,11 +4,12 @@ import { identity, failure } from "@/lib/server";
 import { executionOptions, tricks, deductions } from "@/lib/model";
 import { loadScoringConfiguration, technicalLevelSchema } from "@/lib/scoring-config";
 import { parsePerformancePayload } from "@/lib/performance-patch";
+import { teamScoreSchema } from "@/lib/team-score";
 const op = z.object({
   id: z.string().uuid(),
   competitor_id: z.string().uuid(),
   expected_version: z.number().int().nonnegative(),
-  kind: z.enum(["put_event", "delete_event", "performance", "finish", "dq"]),
+  kind: z.enum(["put_event", "delete_event", "performance", "team_score", "finish", "dq"]),
   payload: z.record(z.unknown()),
   scoring_window_revision: z.string().uuid(),
   scoring_window_token: z.string().uuid(),
@@ -55,6 +56,8 @@ export async function POST(req: Request) {
       const parsed = parsePerformancePayload(input.payload);
       payload = { patches: parsed.patches };
       recoveredLegacyPerformancePayload = parsed.recoveredLegacyPayload;
+    } else if (input.kind === "team_score") {
+      payload = teamScoreSchema.parse(input.payload);
     } else if (input.kind === "finish")
       payload = z.object({ finished: z.literal(true) }).parse(input.payload);
     else payload = z.object({ dq: z.boolean() }).parse(input.payload);

@@ -90,6 +90,28 @@ function route(name: string, profile: Profile, client: unknown) {
 const request = (body: unknown, url = "http://localhost/api/test") =>
   new Request(url, { method: "POST", body: JSON.stringify(body) });
 
+test("judge notes API scopes reads to the signed-in judge and reserves review for the protected organizers", async () => {
+  const filters: [string, unknown][] = [];
+  const builder = {
+    select: () => builder,
+    eq: (key: string, value: unknown) => { filters.push([key, value]); return builder; },
+    then: (resolve: (value: unknown) => void) => resolve({ data: [], error: null }),
+  };
+  const client = { from: () => builder, rpc: async (_name: string, args: unknown) => ({ data: args, error: null }) };
+  const judge = { ...judges[0], role: "technical_judge" as const };
+  const response = await route("judge-notes", judge, client).GET(new Request("http://localhost/api/judge-notes?practice=true"));
+  assert.equal(response.status, 200);
+  assert.deepEqual(filters, [["practice", true], ["user_id", judge.id]]);
+  filters.length = 0;
+  assert.equal((await route("judge-notes", alex, client).GET(new Request("http://localhost/api/judge-notes"))).status, 200);
+  assert.deepEqual(filters, [["practice", false]]);
+  const payload = { competitor_id: crypto.randomUUID(), practice: false, mode_revision: crypto.randomUUID(), note: "Personal note", expected_revision: 0 };
+  const saved = await route("judge-notes", judge, client).POST(request(payload));
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json()).note.p_user, judge.id);
+  assert.equal((await route("judge-notes", alex, client).POST(request(payload))).status, 403);
+});
+
 test("handbook API exposes only the current role's live reference links", async () => {
   const get = async (profile: Profile) => route("handbooks", profile, {}).GET(new Request("http://localhost/api/handbooks"));
   const technical = await get({ ...judges[0], role: "technical_judge" });
@@ -367,7 +389,7 @@ test("division creation reports duplicate names clearly through the atomic roste
     return { error: { code: "P0001", message: "That division already exists" } };
   } };
   const response = await route("manage", alex, client).POST(
-    request({ action: "division", data: { name: "Exhibition", assignments: [
+    request({ action: "division", data: { name: "Exhibition", scoring_format: "solo", assignments: [
       { slot: 1, user_id: crypto.randomUUID(), scoring_type: "technical" },
       { slot: 2, user_id: crypto.randomUUID(), scoring_type: "performance" },
     ] } }),
@@ -411,6 +433,7 @@ test("sync leaves division authorization to the server-side assignment check", a
       trick: "T 3D",
       level: 2,
       features: ["T1"],
+      execution: "E-4",
       at: new Date().toISOString(),
     },
   };
@@ -424,6 +447,7 @@ test("sync leaves division authorization to the server-side assignment check", a
   assert.equal(calls[0][1].p_version, 7);
   assert.equal(calls[0][1].p_window_revision, body.scoring_window_revision);
   assert.equal(calls[0][1].p_window_token, body.scoring_window_token);
+  assert.equal(calls[0][1].p_payload.execution, "E-4", "the sync API accepts and persists E-4 event selections");
   const legacyOffline = { ...body } as Record<string, unknown>;
   delete legacyOffline.scoring_window_token;
   const needsReconciliation = await route("sync", alex, client).POST(request(legacyOffline));
@@ -594,7 +618,7 @@ test("both administrators can activate, lock, review and create divisions", asyn
     assert.equal(
       (
         await route("manage", p, client).POST(
-          request({ action: "division", data: { name: "Test Division", assignments: [
+          request({ action: "division", data: { name: "Test Division", scoring_format: "team", assignments: [
             { slot: 1, user_id: crypto.randomUUID(), scoring_type: "technical" },
             { slot: 2, user_id: crypto.randomUUID(), scoring_type: "performance" },
           ] } }),

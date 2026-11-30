@@ -1,9 +1,6 @@
 export const appearanceTemplates = [
   { id: "control-room", label: "Control Room" },
-  { id: "classic-panel", label: "Classic Panel" },
-  { id: "focus-mode", label: "Focus Mode" },
   { id: "sidebar-workspace", label: "Sidebar Workspace" },
-  { id: "minimal-scoreboard", label: "Minimal Scoreboard" },
 ] as const;
 
 type AppearanceScheme = { id: string; label: string; hue: number; saturation: number; accent: string; darkAccent: string; contrast?: boolean };
@@ -171,12 +168,15 @@ export function isAppearancePreferences(value: unknown): value is AppearancePref
 }
 
 export function normalizeAppearancePreferences(value: unknown): AppearancePreferences {
-  if (!isAppearancePreferences(value)) return defaultAppearance;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return defaultAppearance;
+  const candidate = value as Record<string, unknown>;
   return {
-    template: value.template,
-    scheme: value.scheme,
-    font: value.font,
-    mode: value.mode,
-    sidebarCollapsed: value.sidebarCollapsed ?? false,
+    template: appearanceTemplates.find(({ id }) => id === candidate.template)?.id ?? defaultAppearance.template,
+    scheme: appearanceSchemes.find(({ id }) => id === candidate.scheme)?.id ?? defaultAppearance.scheme,
+    font: appearanceFonts.find(({ id }) => id === candidate.font)?.id ?? defaultAppearance.font,
+    mode: ["system", "light", "dark"].includes(candidate.mode as string)
+      ? candidate.mode as AppearancePreferences["mode"]
+      : defaultAppearance.mode,
+    sidebarCollapsed: typeof candidate.sidebarCollapsed === "boolean" ? candidate.sidebarCollapsed : false,
   };
 }

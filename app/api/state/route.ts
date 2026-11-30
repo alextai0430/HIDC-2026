@@ -36,7 +36,8 @@ export async function GET(req: Request) {
         scoringConfiguration.rules,
       ),
     );
-    const divisionRows = await client.from("divisions").select("name");
+    const divisionRows = await client.from("divisions").select("name,scoring_format");
+    if (divisionRows.error) throw divisionRows.error;
     const ownProfile = await withAvatar(client, profile);
     let assignmentsQuery = client.from("division_judges").select("division,slot,user_id,scoring_type");
     if (!fullAccess) assignmentsQuery = assignmentsQuery.eq("user_id", profile.id);
@@ -80,6 +81,7 @@ export async function GET(req: Request) {
     }
     const result: Record<string, unknown> = {
       divisions: divisionRows.data?.map((d) => d.name),
+      divisionFormats: Object.fromEntries((divisionRows.data ?? []).map(d => [d.name, d.scoring_format])),
       profile: ownProfile,
       competitors,
       protected: fullAccess,
@@ -104,6 +106,7 @@ export async function GET(req: Request) {
               "put_event",
               "delete_event",
               "performance",
+              "team_score",
               "finish",
               "dq",
               "admin_review",

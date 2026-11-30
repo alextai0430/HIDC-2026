@@ -2438,7 +2438,7 @@ select {
 .execution-buttons kbd { font-size: 9px; padding: 1px 3px; }
 .execution-buttons {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   padding: 0 14px 14px;
 }
@@ -2651,7 +2651,7 @@ select {
 .appearance-reset { padding: 6px 9px; font-size: 11px; white-space: nowrap; }
 .appearance-choice-group { min-width: 0; padding: 0; margin: 0; border: 0; }
 .appearance-choice-group legend { margin-bottom: 6px; font-size: 12px; font-weight: 700; }
-.appearance-template-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
+.appearance-template-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 7px; }
 .appearance-template-option { min-width: 0; display: grid; justify-items: stretch; gap: 5px; padding: 6px; font-size: 10px; text-align: center; }
 .appearance-template-option.selected,
 .appearance-scheme-option.selected { border-color: var(--teal); background: var(--teal-bg); box-shadow: inset 0 0 0 1px var(--teal); }
@@ -2661,12 +2661,8 @@ select {
 .template-miniature i:nth-child(2) { flex: 1; }
 .template-miniature i:nth-child(3) { width: 18%; }
 .template-miniature i:nth-child(4) { width: 13%; background: color-mix(in srgb, var(--teal) 55%, var(--panel2)); }
-.template-miniature.classic-panel { border-radius: 7px; box-shadow: 0 2px 4px #0002; }
-.template-miniature.focus-mode i:nth-child(2) { background: color-mix(in srgb, var(--teal) 48%, var(--panel2)); }
 .template-miniature.sidebar-workspace i:first-child { width: 15%; }
 .template-miniature.sidebar-workspace i:nth-child(3) { display: none; }
-.template-miniature.minimal-scoreboard { gap: 1px; padding: 2px; }
-.template-miniature.minimal-scoreboard i { border-radius: 0; }
 .appearance-scheme-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; max-height: 165px; overflow: auto; padding: 2px 3px 3px 0; }
 .appearance-scheme-option { display: flex; min-width: 0; align-items: center; justify-content: flex-start; gap: 6px; padding: 5px 6px; font-size: 10px; text-align: left; }
 .appearance-scheme-option > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2706,11 +2702,6 @@ select {
 :root[data-theme="dark"] .category-preview.green { color: #91e6ad; background: #164c30; }
 :root[data-theme="dark"] .category-preview.blue { color: #9bcaff; background: #173f67; }
 .appearance-preview[data-theme="dark"] .category-preview.selected-preview { color: #f5f7fa; }
-.appearance-preview[data-template="classic-panel"] .appearance-preview-panel,
-.appearance-preview[data-template="classic-panel"] .appearance-preview-competitor { border-radius: 9px; }
-.appearance-preview[data-template="focus-mode"] .appearance-preview-controls button { min-height: 32px; font-size: 11px; }
-.appearance-preview[data-template="minimal-scoreboard"] .appearance-preview-panel,
-.appearance-preview[data-template="minimal-scoreboard"] .appearance-preview-competitor { border-radius: 2px; }
 .appearance-preview-footer { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 9px; }
 .appearance-preview-footer b { display: flex; align-items: center; gap: 4px; margin-left: auto; color: var(--teal); }
 .appearance-preview-footer b i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -2916,14 +2907,6 @@ select {
 .point-config-dialog-actions .danger-button { border-color: #a92e38; background: #bd3944; color: #fff; font-weight: 750; }
 
 /* The selected templates only change presentation, never scoring controls or access. */
-.app-shell[data-template="classic-panel"] .panel { border-radius: 5px; box-shadow: 0 2px 7px #0000000a; }
-.app-shell[data-template="classic-panel"] nav { gap: 16px; }
-.app-shell[data-template="focus-mode"] .page-heading { margin-bottom: 17px; }
-.app-shell[data-template="focus-mode"] .trick-row .trick,
-.app-shell[data-template="focus-mode"] .level-buttons button,
-.app-shell[data-template="focus-mode"] .feature-buttons button,
-.app-shell[data-template="focus-mode"] .deduction-buttons button { min-height: 47px; font-size: 14px; }
-.app-shell[data-template="focus-mode"] .competitor-strip { border-width: 2px; }
 .app-shell[data-template="sidebar-workspace"] nav { position: fixed; z-index: 45; top: var(--header-height); bottom: 0; left: 0; width: 210px; height: auto; overflow-y: auto; flex-direction: column; align-items: stretch; gap: 3px; padding: 17px 12px; border-right: 1px solid var(--border); border-bottom: 0; background: var(--panel); }
 .app-shell[data-template="sidebar-workspace"] .admin-session-bar { top: var(--header-height); width: auto; max-width: none; margin-left: 210px; margin-right: 0; padding: 6px 16px; }
 .app-shell[data-template="sidebar-workspace"] nav button { min-height: 39px; justify-content: flex-start; gap: 10px; padding: 0 9px; border-radius: 5px; }
@@ -2947,16 +2930,6 @@ select {
 .navigation-toggle { min-width: 124px; }
 .app-shell[data-template="sidebar-workspace"] nav.navigation-menu { display: none; }
 .app-shell[data-template="sidebar-workspace"] nav.navigation-menu.sidebar-open { display: flex; }
-.app-shell[data-template="minimal-scoreboard"] .workspace { padding: 18px 24px 16px; }
-.app-shell[data-template="minimal-scoreboard"] .page-heading { margin-bottom: 13px; }
-.app-shell[data-template="minimal-scoreboard"] .panel { border-radius: 4px; }
-.app-shell[data-template="minimal-scoreboard"] .panel-heading { padding: 11px 13px; }
-.app-shell[data-template="minimal-scoreboard"] .technical-layout,
-.app-shell[data-template="minimal-scoreboard"] .performance-layout { gap: 12px; }
-.app-shell[data-template="minimal-scoreboard"] .trick-row .trick,
-.app-shell[data-template="minimal-scoreboard"] .level-buttons button,
-.app-shell[data-template="minimal-scoreboard"] .feature-buttons button,
-.app-shell[data-template="minimal-scoreboard"] .deduction-buttons button { padding: 6px 8px; }
 .point-config-dialog-actions .danger-button:hover:not(:disabled) { background: #a82430; }
 .point-config-dialog-actions .danger-button:focus-visible { outline: 2px solid var(--focus, #3b82f6); outline-offset: 2px; }
 @keyframes sync-pulse { 50% { opacity: .45; } }
@@ -3004,4 +2977,29 @@ select {
   .trick-row .trick.selected:after {
     font-size: 9px;
   }
+}
+.team-technical-form { max-width: 100%; }
+.team-technical-fields { display: grid; gap: 18px; padding: 20px; }
+.team-score-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; max-width: 720px; }
+.team-technical-fields label { display: grid; gap: 8px; min-width: 0; }
+.team-technical-fields textarea { width: 100%; resize: vertical; }
+.team-technical-fields h4 { margin: 0 0 8px; }
+.team-choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.team-choice-row button { min-width: 68px; }
+.team-deduction-entry { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; padding: 6px 0; }
+.team-score-details { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.team-score-details p { margin: 0; }
+.team-notes { white-space: pre-wrap; }
+.scoring-with-notes { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(0, 1fr); }
+.scoring-main-area { min-width: 0; }
+.judge-notes-panel { min-width: 0; }
+.judge-notes-body { display: grid; gap: 10px; padding: 14px; }
+.judge-notes-body textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; color: var(--text); background: var(--field-bg); border: 1px solid var(--field-border); border-radius: 6px; padding: 10px; }
+.judge-notes-body small { overflow-wrap: anywhere; color: var(--muted); }
+.judge-note-review { border-top: 1px solid var(--border); padding: 14px 18px; }
+.judge-note-review p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
+@media (min-width: 1250px) {
+  .scoring-with-notes { grid-template-columns: minmax(0, 1fr) minmax(210px, 260px); }
+  .scoring-with-notes .technical-layout { grid-template-columns: minmax(140px, 190px) minmax(0, 1fr); gap: 12px; }
+  .scoring-with-notes .performance-layout { grid-template-columns: minmax(0, 1fr); }
 }

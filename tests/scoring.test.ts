@@ -83,11 +83,17 @@ test("execution choices multiply completed trick scores and never alter fixed de
   assert.equal(eventScore({ ...base, execution: "E-1" }, DEFAULT_SCORING_RULES), 1.8);
   assert.equal(eventScore({ ...base, execution: "E-2" }, DEFAULT_SCORING_RULES), 1.6);
   assert.equal(eventScore({ ...base, execution: "E-3" }, DEFAULT_SCORING_RULES), 1.4);
+  assert.equal(eventScore({ ...base, execution: "E-4" }, DEFAULT_SCORING_RULES), 1.2);
   assert.equal(eventScore(event("T 2D", 2, ["T1"], "E-3"), DEFAULT_SCORING_RULES), 2 * 1.7 * 0.7);
+  assert.equal(eventScore(event("T 2D", 2, ["T1", "A"], "E-4"), DEFAULT_SCORING_RULES), 2 * 1.7 * 1.7 * 0.6);
   assert.equal(eventScore(event("Unintentional Drop", 10, ["T3"], "E-3"), DEFAULT_SCORING_RULES), -0.3);
+  assert.equal(eventScore(event("Time Violation", 10, ["T3"], "E-4"), DEFAULT_SCORING_RULES), -2);
   assert.equal(eventScore(event("T 2D", 2), DEFAULT_SCORING_RULES), 2, "legacy events without execution remain normal E0");
-  assert.deepEqual(executionOptions, ["E0", "E-1", "E-2", "E-3"], "no positive execution option is available");
+  assert.deepEqual(executionOptions, ["E0", "E-1", "E-2", "E-3", "E-4"], "only non-positive execution adjustments are available");
+  assert.equal(DEFAULT_SCORING_RULES.executions["E-4"], 0.6);
   const legacyRules = structuredClone(DEFAULT_SCORING_RULES) as any;
+  delete legacyRules.executions["E-4"];
+  assert.equal(validateScoringRules(legacyRules).executions["E-4"], 0.6, "older execution configs receive the E-4 default");
   delete legacyRules.executions;
   assert.deepEqual(validateScoringRules(legacyRules).executions, DEFAULT_SCORING_RULES.executions);
   assert.throws(() => validateScoringRules({ ...DEFAULT_SCORING_RULES, executions: { ...DEFAULT_SCORING_RULES.executions, "E+1": 1.1 } }));
@@ -111,6 +117,7 @@ test("level and execution actions resolve through user-configured hotkeys", () =
     "execution:E-1": "n1",
     "execution:E-2": "n2",
     "execution:E-3": "n3",
+    "execution:E-4": "n4",
   };
   assert.equal(matchHotkeyAction(hotkeys, "u", "u"), "level:next");
   assert.equal(matchHotkeyAction(hotkeys, "j", "j"), "level:previous");
@@ -122,6 +129,7 @@ test("level and execution actions resolve through user-configured hotkeys", () =
   assert.equal(matchHotkeyAction(levelHotkeys, "0", "0"), "level:10");
   assert.equal(matchHotkeyAction(hotkeys, "n2", "2"), "execution:E-2");
   assert.equal(matchHotkeyAction(hotkeys, "n3", "3"), "execution:E-3");
+  assert.equal(matchHotkeyAction(hotkeys, "n4", "4"), "execution:E-4");
 });
 test("division normalization, complete scores, missing scores, and DQ", () => {
   const comps = [
@@ -230,20 +238,20 @@ test("editing a base value recalculates saved events, totals, and completed rank
 test("changing execution configuration recalculates historical event values, totals, rankings, and impact", () => {
   const oldRules = structuredClone(DEFAULT_SCORING_RULES);
   const newRules = structuredClone(oldRules);
-  newRules.executions["E-2"] = 0.5;
+  newRules.executions["E-4"] = 0.5;
   const competitorOne = competitor("1");
   const competitorTwo = competitor("2");
   const groups = ["technical", "technical", "technical", "performance", "performance"] as const;
   const submissions = groups.flatMap((scoringType, index) => [competitorOne, competitorTwo].map((target, competitorIndex) => {
     const slot = index + 1;
     const saved = submission(target.id, slot, scoringType);
-    saved.events = scoringType === "technical" ? [event("T 2D", 2, [], "E-2")] : [];
+    saved.events = scoringType === "technical" ? [event("T 2D", 2, [], "E-4")] : [];
     if (scoringType === "performance") saved.performance = [5, 5, 5, 5, 5, 5];
     if (competitorIndex === 1 && scoringType === "technical") saved.events = [event("T 2D", 2, [], "E0")];
     return saved;
   }));
   const beforeEvents = structuredClone(submissions.map((saved) => saved.events));
-  assert.equal(eventScore(submissions[0].events[0], oldRules), 1.6);
+  assert.equal(eventScore(submissions[0].events[0], oldRules), 1.2);
   assert.equal(eventScore(submissions[0].events[0], newRules), 1);
   const beforeRankings = rankGlobal([competitorOne, competitorTwo], submissions, oldRules);
   const afterRankings = rankGlobal([competitorOne, competitorTwo], submissions, newRules);

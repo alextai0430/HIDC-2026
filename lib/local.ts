@@ -51,6 +51,9 @@ export function sanitizeWorkspace(value: LocalWorkspace): LocalWorkspace {
     .map((s) => {
       const ownPerformance = canViewOwnPerformancePoints(snapshot.profile, s);
       if (!ownPerformance) delete s.total;
+      delete s.normalized_percentage;
+      delete s.execution_multiplier;
+      delete s.deduction_total;
       s.events.forEach((e) => {
         delete e.value;
       });
@@ -109,10 +112,15 @@ export function applyLocal(snapshot: Snapshot, op: Operation): Snapshot {
       const { patches } = parsePerformancePayload(p);
       for (const patch of patches) values[patch.index] = patch.value;
       s.performance = values;
+      s.score_maximum = 30;
     } catch {
       // Preserve the queued operation for the API to return an explicit
       // recovery error. Do not drop it or replace saved values with defaults.
     }
+  }
+  if (op.kind === "team_score") {
+    s.team_score = p as unknown as NonNullable<Submission["team_score"]>;
+    s.score_maximum = s.team_score.maximum;
   }
   if (op.kind === "finish") {
     s.finished = p.finished as boolean;

@@ -60,6 +60,10 @@ import {
 import { formatTechnicalLevel, matchHotkeyAction, stepTechnicalLevel, technicalLevelHotkey, technicalLevels } from "@/lib/technical-controls";
 import { download } from "@/lib/export";
 import TechnicalPointConfiguration from "@/app/components/technical-point-configuration";
+import TeamTechnical, { TeamScoreDetails } from "@/app/components/team-technical";
+import JudgeNotesPanel from "@/app/components/judge-notes";
+import type { DivisionFormat } from "@/lib/model";
+import type { JudgeNote } from "@/lib/model";
 import AppearanceSettings, { type AppearanceSaveResult } from "@/app/components/appearance-settings";
 import { applyAppearance, AppearancePreferences, defaultAppearance, normalizeAppearancePreferences } from "@/lib/appearance";
 import { canViewOwnPerformancePoints, detailSubmissions } from "@/lib/scoped";
@@ -73,7 +77,7 @@ import {
   resultsViewLabel,
   scoreDetailsForCompetitor,
   scoreDetailsExportContent,
-  scoreForAssignedJudge,
+  formatJudgeResult,
   type ResultsView,
 } from "@/lib/results";
 import {
@@ -94,6 +98,7 @@ const defaultKeys: Record<string, string> = {
   "execution:E-1": "e1",
   "execution:E-2": "e2",
   "execution:E-3": "e3",
+  "execution:E-4": "e4",
   "tab:Saved Competitors": "Alt+s",
   "tab:Rankings": "Alt+r",
   ...Object.fromEntries(
@@ -126,6 +131,7 @@ const executionControlLabels: Record<(typeof executionOptions)[number], string> 
   "E-1": "E-1",
   "E-2": "E-2",
   "E-3": "E-3",
+  "E-4": "E-4",
 };
 
 type AccountFormState =
@@ -344,6 +350,8 @@ export default function Page() {
   const [feedbackJudge, setFeedbackJudge] = useState("");
   const [feedbackNote, setFeedbackNote] = useState("");
   const [feedbackCompetitor, setFeedbackCompetitor] = useState("");
+  const [reviewNotes, setReviewNotes] = useState<{ viewerId: string; practice: boolean; notes: JudgeNote[] } | null>(null);
+  const [reviewNotesError, setReviewNotesError] = useState("");
   const [appearance, setAppearance] = useState<AppearancePreferences>(defaultAppearance);
   const [themePreference, setThemePreference] = useState<"system" | "light" | "dark">("light");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -359,6 +367,7 @@ export default function Page() {
   const [appearanceSyncError, setAppearanceSyncError] = useState("");
   const appearanceSyncBusy = useRef(false);
   const [newDivision, setNewDivision] = useState("");
+  const [newDivisionFormat, setNewDivisionFormat] = useState<DivisionFormat>("solo");
   const [divisionFormTarget, setDivisionFormTarget] = useState<{ creating: boolean; division: string } | null>(null);
   const [divisionRosterDraft, setDivisionRosterDraft] = useState<DivisionRosterDraftRow[]>([]);
   const [divisionFormError, setDivisionFormError] = useState("");
@@ -411,6 +420,17 @@ export default function Page() {
   const profile = state?.profile;
   const server = !!profile && canManage(profile);
   const resultsAuthorized = !!profile && canViewOrganizerResults(profile);
+  const notesForView = reviewNotes && reviewNotes.viewerId === profile?.id && reviewNotes.practice === practiceReview ? reviewNotes.notes : [];
+  useEffect(() => {
+    if (!resultsAuthorized || demo || !profile || !(tab === "Score Details" || (practiceReview && practiceView === "Score Details"))) return;
+    let active = true;
+    const refreshNotes = () => void api<{ notes: JudgeNote[] }>(`judge-notes?practice=${practiceReview}`).then(({ notes }) => {
+      if (active) { setReviewNotes({ viewerId: profile.id, practice: practiceReview, notes }); setReviewNotesError(""); }
+    }).catch(error => { if (active) setReviewNotesError(error.message); });
+    refreshNotes();
+    const interval = setInterval(refreshNotes, 5000);
+    return () => { active = false; clearInterval(interval); };
+  }, [resultsAuthorized, profile?.id, tab, practiceReview, practiceView]);
   const handbookAccess = profile && !demo ? handbooksForProfile(profile) : [];
   const activeHandbook = handbooks.find((handbook) => handbook.key === handbookKey) ?? handbooks[0];
   const canManageScoringConfig = !!profile && canManageScoringConfiguration(profile);
@@ -433,6 +453,7 @@ export default function Page() {
   const current = state?.competitors.find(
     (c) => c.id === (selected ?? active?.id),
   );
+  const teamTechnical = tab === "Technical" && current?.scoring_format === "team";
   const currentRosterAssignment = state?.judgeRoster?.find((row) =>
     row.competitor_id === current?.id && row.user_id === profile?.id && row.expected,
   );
@@ -442,6 +463,7 @@ export default function Page() {
     division: current?.division ?? "", slot: currentRosterAssignment.roster_order,
     user_id: currentRosterAssignment.user_id, scoring_type: currentRosterAssignment.scoring_type,
   } : undefined);
+  const canEditNotes = !!current && !!currentAssignment && (profile?.role === "technical_judge" || profile?.role === "performance_judge");
   const technical = server
     ? tab !== "Performance"
     : assignmentScoringType(currentAssignment, profile) === "technical";
@@ -492,6 +514,7 @@ export default function Page() {
   const resultsDivisionCompetitors = (state?.competitors ?? [])
     .filter((competitor) => competitor.division === resultsDivision && !competitor.archived)
     .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+  const teamResults = (state?.divisionFormats?.[resultsDivision] ?? resultsDivisionCompetitors[0]?.scoring_format) === "team";
   const resultsJudges = divisionResultsJudges(
     resultsDivision,
     state?.judgeRoster,
@@ -530,19 +553,26 @@ export default function Page() {
       ).filter((judge) => server || judge.user_id === profile?.id)
     : [];
   const competitorDetailRows = detailsCompetitor
-    ? scoreDetailsForCompetitor(detailsCompetitor.id, detailRoster, visibleSubmissions)
+    ? scoreDetailsForCompetitor(detailsCompetitor.id, detailRoster, visibleSubmissions, notesForView)
     : [];
-  const exportScoreDetails = (
+  const exportScoreDetails = async (
     competitorsToExport: Competitor[],
     format: "csv" | "txt",
     name: string,
   ) => {
+    let notes = notesForView;
+    try { if (!demo) notes = (await api<{ notes: JudgeNote[] }>(`judge-notes?practice=${practiceReview}`)).notes; }
+    catch (error) { setSyncError(`Score Details download failed: ${(error as Error).message}`); return; }
     const sections = competitorsToExport.map((competitor) => ({
       competitor,
+      notes: notes.filter(note => note.competitor_id === competitor.id),
+      practice: practiceReview,
+      ranking: state?.rankings?.find(row => row.competitor.id === competitor.id),
       judgeRows: scoreDetailsForCompetitor(
         competitor.id,
         divisionResultsJudges(competitor.division, state?.judgeRoster, state?.assignments, [competitor]),
         visibleSubmissions,
+        notes,
       ),
     }));
     const content = scoreDetailsExportContent(sections, canViewPoints, format);
@@ -1267,6 +1297,7 @@ export default function Page() {
     });
   const finish = () => {
     if (!canScore) return;
+    if (teamTechnical && !own?.team_score) return;
     setModal({
       title: "Submit Score?",
       body: practiceScoring ? "Submit this practice score? You may edit and resubmit it later." : "Submit your score for this competitor? You will not be able to make further edits unless an organizer reopens it.",
@@ -1289,6 +1320,7 @@ export default function Page() {
         competitorEdit ||
         userEdit ||
         tab !== "Technical" ||
+        teamTechnical ||
         !canScore ||
         (e.target instanceof HTMLElement &&
           ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName))
@@ -1593,6 +1625,16 @@ export default function Page() {
       setSyncError("Sync pending changes before signing out.");
       return;
     }
+    const notePrefix = `hidc-judge-note:${profile?.id ?? ""}:`;
+    const noteKeys = Object.keys(localStorage).filter(key => key.startsWith(notePrefix));
+    if (noteKeys.some(key => {
+      try { return JSON.parse(localStorage.getItem(key) ?? "null")?.dirty === true; }
+      catch { return false; }
+    })) {
+      setSyncError("Save your unsynced judge notes before signing out.");
+      return;
+    }
+    for (const key of noteKeys) localStorage.removeItem(key);
     localStorage.removeItem("hidc-last-user");
     await supabase?.auth.signOut();
     ref.current = null;
@@ -1605,6 +1647,10 @@ export default function Page() {
   }
   async function clearOwnOfflineCache() {
     if (!profile || !workspace || workspace.queue.length) return;
+    if (Object.keys(localStorage).some(key => {
+      if (!key.startsWith(`hidc-judge-note:${profile.id}:`)) return false;
+      try { return JSON.parse(localStorage.getItem(key) ?? "null")?.dirty === true; } catch { return false; }
+    })) { setSyncError("Save unsynced judge notes before clearing your offline cache."); return; }
     await clearLocal(profile.id);
     await signOut();
     setNotice("Your offline cache was cleared.");
@@ -1831,7 +1877,7 @@ export default function Page() {
     const assignments = rows.map(({ slot, user_id, scoring_type }) => ({ slot, user_id, scoring_type }));
     const saved = await manage(
       divisionFormTarget.creating ? "division" : "assignments",
-      divisionFormTarget.creating ? { name, assignments } : { division: name, assignments },
+      divisionFormTarget.creating ? { name, assignments, scoring_format: newDivisionFormat } : { division: name, assignments },
     );
     if (saved) {
       setNewDivision("");
@@ -1842,6 +1888,7 @@ export default function Page() {
   }
   function openCreateDivision() {
     setNewDivision("");
+    setNewDivisionFormat("solo");
     setDivisionRosterDraft(defaultDivisionRosterDraft());
     setDivisionFormError("");
     setDivisionFormTarget({ creating: true, division: "" });
@@ -2383,7 +2430,7 @@ export default function Page() {
                   <span className="submission-locked-label" role="status" aria-live="polite">
                     <Lock size={15} /> Submitted — Waiting for the next competitor
                   </span>
-                ) : (
+                ) : teamTechnical ? null : (
                   <>
                     <button
                       disabled={!canScore}
@@ -2434,7 +2481,12 @@ export default function Page() {
                 )}
               </section>
             )}
-            {tab === "Technical" ? (
+            <div className={canEditNotes ? "scoring-with-notes" : undefined}>
+            <div className="scoring-main-area">
+            {teamTechnical ? (
+              <TeamTechnical key={`${current?.id}:${viewingJudgeId}:${displayed?.version ?? 0}`} submission={displayed} editable={canScore} revealPoints={canViewPoints}
+                onSave={score => persistAction("team_score", score)} onSubmit={finish} />
+            ) : tab === "Technical" ? (
               <div className="technical-layout">
                 <aside className="sequence panel">
                   <div className="panel-heading">
@@ -2836,6 +2888,9 @@ export default function Page() {
                 </aside>
               </div>
             )}
+            </div>
+            {canEditNotes && current && profile && <JudgeNotesPanel key={`${profile.id}:${current.id}:${practiceScoring}`} userId={profile.id} competitorId={current.id} practice={practiceScoring} modeRevision={practiceData?.revision} />}
+            </div>
             <section className="up-next">
               <span className="eyebrow">UP NEXT</span>
               {state.competitors
@@ -2988,8 +3043,8 @@ export default function Page() {
                   Rank by
                   <select value={resultsView} onChange={(event) => setResultsViewSelection(event.target.value as ResultsView)}>
                     <option value="overall">Overall · Weighted Final</option>
-                    <option value="technical">Technical · Average raw</option>
-                    <option value="performance">Performance · Average raw</option>
+                    <option value="technical">{teamResults ? "Technical · Weighted /70" : "Technical · Average raw"}</option>
+                    <option value="performance">Performance · Weighted /30</option>
                     {resultsJudges.map((judge) => {
                       const value = `judge:${judge.scoring_type}:${judge.user_id}`;
                       return <option key={value} value={value}>{judge.scoring_type === "technical" ? "Technical" : "Performance"} · Judge {judge.roster_order}</option>;
@@ -2999,7 +3054,7 @@ export default function Page() {
               </div>
             </div>
             <div className="results-view-summary">
-              <span>Ranked by <b>{resultsViewLabel(resultsView, resultsJudges)}</b></span>
+              <span>Ranked by <b>{resultsViewLabel(resultsView, resultsJudges, teamResults)}</b></span>
               <span>Technical normalized to 70 · Performance averaged to 30</span>
             </div>
             {canViewPoints ? (
@@ -3027,10 +3082,11 @@ export default function Page() {
                       <th>Rank</th>
                       <th>Competitor</th>
                       {resultsJudges.filter((judge) => judge.scoring_type === "technical").map((judge) => <th key={`t-${judge.user_id}`}>Technical · Judge {judge.roster_order}</th>)}
-                      <th>Average Technical raw</th>
+                      <th>{teamResults ? "Average normalized Technical %" : "Average Technical raw"}</th>
                       <th>Normalized /70</th>
                       {resultsJudges.filter((judge) => judge.scoring_type === "performance").map((judge) => <th key={`p-${judge.user_id}`}>Performance · Judge {judge.roster_order}</th>)}
-                      <th>Average Performance /30</th>
+                      <th>Average normalized Performance %</th>
+                      <th>Performance /30</th>
                       <th>Weighted Final /100</th>
                       <th>Status</th>
                     </tr>
@@ -3040,10 +3096,11 @@ export default function Page() {
                       <tr key={row.competitor.id} className={row.dq ? "results-row-dq" : row.viewRank === 1 ? "results-row-first" : ""}>
                         <td className="results-rank">{row.viewRank ?? "—"}</td>
                         <td className="results-competitor">{row.competitor.name}</td>
-                        {resultsJudges.filter((judge) => judge.scoring_type === "technical").map((judge) => <td key={`t-${judge.user_id}`}>{fmt(scoreForAssignedJudge(row, judge))}</td>)}
-                        <td>{fmt(row.raw)}</td>
+                        {resultsJudges.filter((judge) => judge.scoring_type === "technical").map((judge) => <td key={`t-${judge.user_id}`}>{formatJudgeResult(row, judge)}</td>)}
+                        <td>{teamResults ? fmt(row.technicalPercentage == null ? null : row.technicalPercentage * 100) : fmt(row.raw)}</td>
                         <td>{fmt(row.scaled)}</td>
-                        {resultsJudges.filter((judge) => judge.scoring_type === "performance").map((judge) => <td key={`p-${judge.user_id}`}>{fmt(scoreForAssignedJudge(row, judge))}</td>)}
+                        {resultsJudges.filter((judge) => judge.scoring_type === "performance").map((judge) => <td key={`p-${judge.user_id}`}>{formatJudgeResult(row, judge)}</td>)}
+                        <td>{fmt(row.performancePercentage == null ? null : row.performancePercentage * 100)}</td>
                         <td>{fmt(row.average)}</td>
                         <td className="results-final">{fmt(row.final)}</td>
                         <td><span className={`results-status ${row.dq ? "is-dq" : row.complete ? "is-complete" : "is-pending"}`}>{row.dq ? "DQ" : row.complete ? "Complete" : "Pending"}</span></td>
@@ -3055,7 +3112,7 @@ export default function Page() {
                         {resultsJudges.filter((judge) => judge.scoring_type === "technical").map((judge) => <td key={`t-${judge.user_id}`}>***</td>)}
                         <td>***</td><td>***</td>
                         {resultsJudges.filter((judge) => judge.scoring_type === "performance").map((judge) => <td key={`p-${judge.user_id}`}>***</td>)}
-                        <td>***</td><td>***</td><td>—</td>
+                        <td>***</td><td>***</td><td>***</td><td>—</td>
                       </tr>
                     ))}
                   </tbody>
@@ -3112,6 +3169,7 @@ export default function Page() {
                 </button>,
               ])}
             </div>}
+            {reviewNotesError && <p className="error" role="alert">Notes could not be loaded: {reviewNotesError}</p>}
             {!canViewPoints && <p className="masked-points-note" role="status">Score values and exports are hidden until Admin is unlocked and Show Points is on.</p>}
             {detailsCompetitor ? (
               <div className="score-details-content">
@@ -3125,6 +3183,7 @@ export default function Page() {
                       const judgeLabel = `Judge ${judge.roster_order}`;
                       const scoringLabel = judge.scoring_type === "technical" ? "Technical" : "Performance";
                       const status = !saved ? "Not submitted" : saved.dq ? "DQ" : saved.finished ? "Submitted" : "Draft";
+                      const judgeNote = notesForView.find(note => note.competitor_id === detailsCompetitor.id && note.user_id === judge.user_id && note.scoring_type === judge.scoring_type);
                       return (
                         <details className="score-judge-detail" key={`${judge.scoring_type}-${judge.user_id}`}>
                           <summary>
@@ -3135,7 +3194,9 @@ export default function Page() {
                           {saved ? (
                             <div className="score-judge-body">
                               <p className="score-detail-time">Updated {new Date(saved.updated_at).toLocaleString()}{saved.submitted_at ? ` · Submitted ${new Date(saved.submitted_at).toLocaleString()}` : ""}</p>
-                              {saved.scoring_type === "technical" ? (
+                              {saved.scoring_type === "technical" && detailsCompetitor.scoring_format === "team" ? (
+                                canViewPoints ? <TeamScoreDetails submission={saved} /> : <p>Team Technical score masked.</p>
+                              ) : saved.scoring_type === "technical" ? (
                                 saved.events.length ? saved.events.map((event, index) => <SubmissionEventDetail key={event.id} event={event} index={index} revealPoints={canViewPoints} />) : <p className="score-detail-empty">No technical events recorded.</p>
                               ) : (
                                 <div className="performance-detail-grid">
@@ -3146,6 +3207,8 @@ export default function Page() {
                                     </div>
                                   ))}
                                   <div className="performance-detail-total"><span>Raw total</span><b>{canViewSubmissionPoints(saved) ? fmt(saved.total) : "***"}</b></div>
+                                  <div className="performance-detail-category"><span>Saved maximum</span><b>{canViewPoints ? fmt(saved.score_maximum ?? 30) : "***"}</b></div>
+                                  <div className="performance-detail-category"><span>Normalized %</span><b>{canViewPoints ? fmt(saved.normalized_percentage == null ? null : saved.normalized_percentage * 100) : "***"}</b></div>
                                 </div>
                               )}
                               {practiceReview && <button onClick={() => setModal({ title: "Delete practice score?", body: `Delete only Judge ${judge.roster_order}'s practice submission for ${detailsCompetitor.name}. Official scores are unchanged.`, danger: true, confirmLabel: "Delete practice score", action: () => void api("practice", { action: "delete", id: saved.id, confirmation: "DELETE PRACTICE" }).then(refreshPractice).catch(e => setSyncError(e.message)) })}>Delete practice score</button>}
@@ -3175,11 +3238,12 @@ export default function Page() {
                               )}
                             </div>
                           ) : <p className="score-detail-empty">This assigned judge has not submitted a score.</p>}
+                          <div className="judge-note-review"><h4>{practiceReview ? "Practice Notes" : "Competition Notes"}</h4><p>{judgeNote?.note || "No notes recorded."}</p></div>
                         </details>
                       );
                     })}
                   </div>
-                ) : (
+                          ) : (
                   <div className="empty-state">No score details are available for this competitor.</div>
                 )}
               </div>
@@ -3364,7 +3428,7 @@ export default function Page() {
                 <section className="panel division-management-panel" key={division}>
                   <div className="panel-heading division-panel-heading">
                     <div>
-                      <h3>{division}</h3>
+                      <h3>{division} <small className="muted">· {(state?.divisionFormats?.[division] ?? "solo") === "team" ? "Team" : "Solo"}</small></h3>
                       <p>{roster.length} assigned judge{roster.length === 1 ? "" : "s"} · {competitors.length} competitor{competitors.length === 1 ? "" : "s"} · order is within this division</p>
                     </div>
                     <div className="division-panel-actions">
@@ -3746,10 +3810,13 @@ export default function Page() {
         >
           <form className="division-roster-form" onSubmit={addDivision}>
             {divisionFormTarget.creating ? (
+              <>
               <label>
                 Division name
                 <input autoFocus required maxLength={80} value={newDivision} onChange={(event) => setNewDivision(event.target.value)} />
               </label>
+              <label>Scoring format<select value={newDivisionFormat} onChange={event => setNewDivisionFormat(event.target.value as DivisionFormat)}><option value="solo">Solo — additive trick scoring</option><option value="team">Team — normalized difficulty and execution</option></select></label>
+              </>
             ) : (
               <p className="info-note">Assign each judge once and number them consecutively from 1. The numbered roster is frozen for competitors in this division.</p>
             )}

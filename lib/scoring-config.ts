@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { tricks } from "./model";
 import type { Competitor, Execution, ScoringConfiguration, ScoringRules, Submission } from "./model";
-import { eventScore } from "./scoring";
+import { eventScore, teamTechnicalTotal } from "./scoring";
 import { isTechnicalLevel, technicalLevels } from "./technical-controls";
 
 // Server routes and tests only. Do not import point values into client code.
@@ -23,7 +23,7 @@ export const DEFAULT_SCORING_RULES: ScoringRules = {
   },
   levels: Object.fromEntries(technicalLevels.map((level) => [String(level), level])),
   features: { T1: 1.7, T2: 3, T3: 5, A: 1.7 },
-  executions: { E0: 1, "E-1": 0.9, "E-2": 0.8, "E-3": 0.7 },
+  executions: { E0: 1, "E-1": 0.9, "E-2": 0.8, "E-3": 0.7, "E-4": 0.6 },
 };
 
 const defaultExecutions: Record<Execution, number> = DEFAULT_SCORING_RULES.executions;
@@ -69,6 +69,7 @@ export const scoringRulesSchema = z.object({
     "E-1": positiveMultiplier,
     "E-2": positiveMultiplier,
     "E-3": positiveMultiplier,
+    "E-4": positiveMultiplier.default(0.6),
   }).strict().default(defaultExecutions),
 }).strict();
 
@@ -124,6 +125,11 @@ export function calculateScoringConfigurationImpact(
 
   for (const submission of submissions) {
     if (submission.scoring_type !== "technical") continue;
+    if (submission.team_score && teamTechnicalTotal(submission.team_score, oldRules) !== teamTechnicalTotal(submission.team_score, newRules)) {
+      technicalEventValues++;
+      affectedSubmissionIds.add(submission.id);
+      directlyAffectedCompetitors.add(submission.competitor_id);
+    }
     for (const event of submission.events) {
       if (eventScore(event, oldRules) === eventScore(event, newRules)) continue;
       technicalEventValues++;

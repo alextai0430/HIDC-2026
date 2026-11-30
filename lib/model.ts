@@ -38,13 +38,32 @@ export const deductions = [
   "Time Violation",
   "Other Rule Violation",
 ];
-export const executionOptions = ["E0", "E-1", "E-2", "E-3"] as const;
+export const executionOptions = ["E0", "E-1", "E-2", "E-3", "E-4"] as const;
 export type Execution = (typeof executionOptions)[number];
+export type DivisionFormat = "solo" | "team";
+export const PERFORMANCE_MAXIMUM = 30;
+export type TeamScore = {
+  difficulty: number;
+  maximum: number;
+  execution: Execution;
+  deductions: string[];
+  notes: string;
+};
+export type JudgeNote = {
+  competitor_id: string;
+  user_id: string;
+  practice: boolean;
+  scoring_type: "technical" | "performance";
+  roster_order: number;
+  note: string;
+  revision: number;
+};
 export const executionLabels: Record<Execution, string> = {
   E0: "E0 / Normal",
   "E-1": "E−1 / 10% reduction",
   "E-2": "E−2 / 20% reduction",
   "E-3": "E−3 / 30% reduction",
+  "E-4": "E−4 / 40% reduction",
 };
 export type Profile = {
   id: string;
@@ -69,6 +88,7 @@ export type Competitor = {
   id: string;
   name: string;
   division: string;
+  scoring_format?: DivisionFormat;
   position: number;
   status: "upcoming" | "active" | "locked";
   dq: boolean;
@@ -110,6 +130,11 @@ export type Submission = {
   scoring_type?: "technical" | "performance";
   events: Event[];
   performance: number[];
+  team_score?: TeamScore | null;
+  score_maximum?: number | null;
+  normalized_percentage?: number | null;
+  execution_multiplier?: number;
+  deduction_total?: number;
   finished: boolean;
   dq: boolean;
   version: number;
@@ -121,7 +146,7 @@ export type Operation = {
   id: string;
   competitor_id: string;
   expected_version: number;
-  kind: "put_event" | "delete_event" | "performance" | "finish" | "dq";
+  kind: "put_event" | "delete_event" | "performance" | "team_score" | "finish" | "dq";
   payload: Record<string, unknown>;
   // Server-issued authorization context. The server accepts mutations only
   // while this is the currently open scoring window; local timestamps are not
@@ -136,6 +161,7 @@ export type Snapshot = {
   submissions: Submission[];
   protected: boolean;
   divisions?: string[];
+  divisionFormats?: Record<string, DivisionFormat>;
   profiles?: Profile[];
   audit?: Record<string, unknown>[];
   rankings?: Ranking[];
@@ -173,6 +199,12 @@ export type Ranking = {
   judges?: { user_id: string; scoring_type: "technical" | "performance"; roster_order: number; display_name: string }[];
   technical: (number | null)[];
   performance: (number | null)[];
+  technicalMaximums?: (number | null)[];
+  performanceMaximums?: (number | null)[];
+  technicalPercentages?: (number | null)[];
+  performancePercentages?: (number | null)[];
+  technicalPercentage?: number | null;
+  performancePercentage?: number | null;
   raw: number | null;
   scaled: number | null;
   average: number | null;
@@ -193,6 +225,7 @@ export const demoCompetitors: Competitor[] = [
   id: `demo-${i}`,
   name,
   division: divisions[[3, 3, 0, 1, 2, 3, 4][i]],
+  scoring_format: i === 2 ? "team" : "solo",
   position: i + 1,
   status: i === 0 ? "active" : "upcoming",
   dq: false,
