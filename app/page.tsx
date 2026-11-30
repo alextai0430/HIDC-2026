@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -62,6 +63,7 @@ import TechnicalPointConfiguration from "@/app/components/technical-point-config
 import AppearanceSettings, { type AppearanceSaveResult } from "@/app/components/appearance-settings";
 import { applyAppearance, AppearancePreferences, defaultAppearance, normalizeAppearancePreferences } from "@/lib/appearance";
 import { canViewOwnPerformancePoints, detailSubmissions } from "@/lib/scoped";
+import { handbooksForProfile, type HandbookKey } from "@/lib/handbook-access";
 import {
   compactTechnicalNotation,
   divisionResultsJudges,
@@ -142,6 +144,13 @@ type AccountFormState =
       role: Profile["role"];
       password: string;
     };
+
+type HandbookSource = {
+  key: HandbookKey;
+  title: string;
+  directUrl: string;
+  embedUrl: string;
+};
 
 function createAccountForm(): AccountFormState {
   return { mode: "create", name: "", username: "", role: "technical_judge", password: "" };
@@ -322,6 +331,12 @@ export default function Page() {
     [detailsCompetitorSelection, setDetailsCompetitorSelection] = useState(""),
     [selected, setSelected] = useState<string | null>(null),
     [theme, setTheme] = useState("light");
+  const [handbooks, setHandbooks] = useState<HandbookSource[]>([]);
+  const [handbookKey, setHandbookKey] = useState<HandbookKey>("technical");
+  const [handbookLoading, setHandbookLoading] = useState(false);
+  const [handbookError, setHandbookError] = useState("");
+  const [handbookEmbedError, setHandbookEmbedError] = useState(false);
+  const [handbookRefresh, setHandbookRefresh] = useState(0);
   const [appearance, setAppearance] = useState<AppearancePreferences>(defaultAppearance);
   const [themePreference, setThemePreference] = useState<"system" | "light" | "dark">("light");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -381,6 +396,8 @@ export default function Page() {
   const profile = state?.profile;
   const server = !!profile && canManage(profile);
   const resultsAuthorized = !!profile && canViewOrganizerResults(profile);
+  const handbookAccess = profile && !demo ? handbooksForProfile(profile) : [];
+  const activeHandbook = handbooks.find((handbook) => handbook.key === handbookKey) ?? handbooks[0];
   const canManageScoringConfig = !!profile && canManageScoringConfiguration(profile);
   const organizer = profile?.role === "organizer" || profile?.role === "server_admin";
   const canViewPoints =
@@ -995,9 +1012,48 @@ export default function Page() {
     }
   }, [adminUnlocked, showPoints, state?.pointAccess]);
   useEffect(() => {
-    if (!profile || resultsAuthorized || (tab !== "Rankings" && tab !== "Score Details")) return;
+    if (tab !== "Handbook" || !handbookAccess.length) {
+      setHandbooks([]);
+      setHandbookError("");
+      setHandbookLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setHandbookLoading(true);
+    setHandbookError("");
+    setHandbookEmbedError(false);
+    api<{ handbooks: HandbookSource[] }>("handbooks")
+      .then(({ handbooks: available }) => {
+        if (cancelled) return;
+        setHandbooks(available);
+        setHandbookKey((selectedKey) =>
+          available.some((handbook) => handbook.key === selectedKey)
+            ? selectedKey
+            : available[0]?.key ?? "technical",
+        );
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setHandbooks([]);
+          setHandbookError((error as Error).message || "The handbook could not be loaded.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setHandbookLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, profile?.id, profile?.username, profile?.role, profile?.is_admin, profile?.active, handbookAccess.join(","), handbookRefresh]);
+  useEffect(() => {
+    if (!profile) return;
+    if (tab === "Handbook" && !handbookAccess.length) {
+      setTab(defaultScoreTab(state!));
+      return;
+    }
+    if (resultsAuthorized || (tab !== "Rankings" && tab !== "Score Details")) return;
     setTab(defaultScoreTab(state!));
-  }, [profile?.id, profile?.username, profile?.role, profile?.active, resultsAuthorized, tab, state]);
+  }, [profile?.id, profile?.username, profile?.role, profile?.active, resultsAuthorized, handbookAccess.join(","), tab, state]);
   useEffect(() => {
     if (!ready || !state) return;
     const revalidate = () => {
@@ -1853,6 +1909,7 @@ export default function Page() {
   const nav = [
     ...(server ? ["Server Access Control"] : []),
     ...(profile ? scoringTabs(profile) : []),
+    ...(handbookAccess.length ? ["Handbook"] : []),
     ...(resultsAuthorized ? ["Score Details"] : []),
     "Saved Competitors",
     ...(resultsAuthorized ? ["Rankings"] : []),
@@ -1979,6 +2036,8 @@ export default function Page() {
               <Trophy size={16} />
             ) : name === "Score Details" ? (
               <Layers size={16} />
+            ) : name === "Handbook" ? (
+              <BookOpen size={16} />
             ) : (
               <Shield size={16} />
             )}
@@ -2130,6 +2189,64 @@ export default function Page() {
             )}
           </div>
         </div>
+        {tab === "Handbook" && handbookAccess.length > 0 && (
+          <section className="panel handbook-panel" aria-label="Judge handbook">
+            <div className="panel-heading handbook-heading">
+              <h2><BookOpen size={19} /> Judge Handbook</h2>
+              {activeHandbook && (
+                <a className="handbook-open-link" href={activeHandbook.directUrl} target="_blank" rel="noopener noreferrer">
+                  Open in Google Sheets <ArrowRight size={15} />
+                </a>
+              )}
+            </div>
+            {handbooks.length > 1 && (
+              <div className="handbook-toolbar" aria-label="Choose a handbook">
+                {handbooks.map((handbook) => (
+                  <button
+                    type="button"
+                    key={handbook.key}
+                    className={handbook.key === activeHandbook?.key ? "active" : ""}
+                    aria-pressed={handbook.key === activeHandbook?.key}
+                    onClick={() => {
+                      setHandbookKey(handbook.key);
+                      setHandbookEmbedError(false);
+                    }}
+                  >
+                    {handbook.title}
+                  </button>
+                ))}
+              </div>
+            )}
+            {handbookLoading ? (
+              <div className="handbook-message" role="status" aria-live="polite">Loading the live handbook…</div>
+            ) : handbookError ? (
+              <div className="handbook-message error" role="alert">
+                <p>{handbookError}</p>
+                <button type="button" onClick={() => setHandbookRefresh((value) => value + 1)}>Try again</button>
+              </div>
+            ) : activeHandbook ? (
+              <>
+                {handbookEmbedError && (
+                  <div className="handbook-message error" role="alert">
+                    The embedded handbook could not load. Use “Open in Google Sheets” to view it.
+                  </div>
+                )}
+                <p className="handbook-access-note">View only. If Google asks you to sign in or request access, open the sheet link above.</p>
+                <iframe
+                  key={activeHandbook.key}
+                  className="handbook-frame"
+                  title={activeHandbook.title}
+                  src={activeHandbook.embedUrl}
+                  loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  onError={() => setHandbookEmbedError(true)}
+                />
+              </>
+            ) : (
+              <div className="handbook-message" role="status">No handbook is available for this account.</div>
+            )}
+          </section>
+        )}
         {(tab === "Technical" || tab === "Performance") && (
           <>
             <section className="competitor-strip">

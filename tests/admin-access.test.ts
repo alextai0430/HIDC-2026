@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import ts from "typescript";
 import * as access from "../lib/access";
 import { sanitizeAuditRows } from "../lib/audit";
+import * as handbookAccess from "../lib/handbook-access";
 import { hashAdminTabPassword } from "../lib/admin-password";
 import {
   createAdminUnlockToken,
@@ -82,11 +83,40 @@ const server = load("lib/server.ts", {
 function route(name: string, profile: Profile, client: unknown) {
   return load(`app/api/${name}/route.ts`, {
     "@/lib/access": protectedPolicy,
+    "@/lib/handbook-access": handbookAccess,
     "@/lib/server": { ...server, identity: async () => ({ profile, client }) },
   });
 }
 const request = (body: unknown, url = "http://localhost/api/test") =>
   new Request(url, { method: "POST", body: JSON.stringify(body) });
+
+test("handbook API exposes only the current role's live reference links", async () => {
+  const get = async (profile: Profile) => route("handbooks", profile, {}).GET(new Request("http://localhost/api/handbooks"));
+  const technical = await get({ ...judges[0], role: "technical_judge" });
+  assert.equal(technical.status, 200);
+  const technicalRows = (await technical.json()).handbooks;
+  assert.equal(technicalRows.length, 1);
+  assert.equal(technicalRows[0].key, "technical");
+  assert.match(technicalRows[0].embedUrl, /#gid=0$/);
+  assert.doesNotMatch(JSON.stringify(technicalRows), /1Fc4-lCVd/);
+
+  const performance = await get({ ...judges[2], role: "performance_judge" });
+  assert.equal(performance.status, 200);
+  const performanceRows = (await performance.json()).handbooks;
+  assert.equal(performanceRows.length, 1);
+  assert.equal(performanceRows[0].key, "performance");
+  assert.doesNotMatch(JSON.stringify(performanceRows), /1j2lmUFI/);
+
+  for (const profile of [alex, organizer]) {
+    const response = await get(profile);
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).handbooks.map((item: { key: string }) => item.key), ["technical", "performance"]);
+  }
+
+  const inactive = await get({ ...judges[0], active: false });
+  assert.equal(inactive.status, 403);
+  assert.deepEqual((await inactive.json()).handbooks, undefined);
+});
 
 test("organizer accounts manage the event while division assignments grant scoring", async () => {
   for (const p of [alex, organizer]) {

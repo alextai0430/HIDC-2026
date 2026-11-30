@@ -2961,6 +2961,23 @@ select {
 .point-config-dialog-actions .danger-button:focus-visible { outline: 2px solid var(--focus, #3b82f6); outline-offset: 2px; }
 @keyframes sync-pulse { 50% { opacity: .45; } }
 .success { color: var(--teal); }
+.handbook-panel { overflow: hidden; }
+.handbook-heading { gap: 14px; }
+.handbook-heading h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; }
+.handbook-open-link { display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); color: var(--text); font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.handbook-open-link:hover { border-color: var(--teal); color: var(--teal); }
+.handbook-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.handbook-toolbar button { min-height: 36px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; }
+.handbook-toolbar button.active { border-color: var(--teal); background: var(--teal-bg); color: var(--teal); }
+.handbook-frame { display: block; width: 100%; height: min(76vh, 900px); min-height: 520px; border: 0; background: var(--panel); }
+.handbook-access-note { margin: 0; padding: 9px 14px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.handbook-message { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 260px; padding: 22px; color: var(--muted); text-align: center; }
+.handbook-message p { margin: 0; }
+.handbook-message button { min-height: 34px; padding: 6px 11px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel2); color: var(--text); font-weight: 700; cursor: pointer; }
+@media (max-width: 700px) {
+  .handbook-heading { align-items: flex-start; flex-direction: column; }
+  .handbook-frame { height: 70vh; min-height: 420px; }
+}
 @media (max-width: 620px) {
   .profile-settings-form { grid-template-columns: 1fr; }
   .profile-avatar-control { flex-wrap: wrap; }
