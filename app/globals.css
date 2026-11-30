@@ -2962,6 +2962,13 @@ select {
 @keyframes sync-pulse { 50% { opacity: .45; } }
 .success { color: var(--teal); }
 .handbook-panel { overflow: hidden; }
+.practice-mode-banner { display: grid; gap: 10px; padding: 14px 18px; margin-bottom: 14px; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+.practice-mode-banner strong { color: var(--teal); }
+.practice-mode-banner label { display: grid; gap: 6px; min-width: 0; }
+.practice-mode-banner select, .practice-mode-banner textarea { max-width: 100%; min-width: 0; width: 100%; }
+.practice-mode-banner textarea { min-height: 80px; padding: 8px; background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 5px; resize: vertical; }
+.practice-mode-banner button { justify-self: start; }
+.practice-mode-banner p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .handbook-heading { gap: 14px; }
 .handbook-heading h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; }
 .handbook-open-link { display: inline-flex; align-items: center; gap: 7px; min-height: 35px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); color: var(--text); font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }

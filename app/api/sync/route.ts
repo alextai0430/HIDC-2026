@@ -12,6 +12,7 @@ const op = z.object({
   payload: z.record(z.unknown()),
   scoring_window_revision: z.string().uuid(),
   scoring_window_token: z.string().uuid(),
+  practice: z.boolean().optional(),
 });
 export async function POST(req: Request) {
   try {
@@ -57,7 +58,13 @@ export async function POST(req: Request) {
     } else if (input.kind === "finish")
       payload = z.object({ finished: z.literal(true) }).parse(input.payload);
     else payload = z.object({ dq: z.boolean() }).parse(input.payload);
-    const { data, error } = await client.rpc("apply_score", {
+    const { data, error } = input.practice
+      ? await client.rpc("apply_practice_score", {
+        p_user: profile.id, p_id: input.id, p_competitor: input.competitor_id,
+        p_version: input.expected_version, p_kind: input.kind, p_payload: payload,
+        p_revision: input.scoring_window_revision,
+      })
+      : await client.rpc("apply_score", {
       p_user: profile.id,
       // Legacy RPC argument; the server resolves assignment order from this competitor's division.
       p_slot: 1,

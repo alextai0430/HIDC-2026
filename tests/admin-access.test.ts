@@ -118,6 +118,65 @@ test("handbook API exposes only the current role's live reference links", async 
   assert.deepEqual((await inactive.json()).handbooks, undefined);
 });
 
+test("practice management denies judges and accepts only mode, deletion, and feedback actions", async () => {
+  const calls: string[] = [];
+  const client = { from(table: string) {
+    calls.push(table);
+    const builder = { update: () => builder, delete: () => builder, eq: async () => ({ error: null }), insert: async () => ({ error: null }) };
+    return builder;
+  } };
+  for (const judge of judges) {
+    const response = await route("practice", judge, client).POST(request({ action: "mode", practice: true }));
+    assert.equal(response.status, 403);
+  }
+  assert.deepEqual(calls, []);
+  for (const admin of [alex, organizer]) {
+    assert.equal((await route("practice", admin, client).POST(request({ action: "mode", practice: true }))).status, 200);
+    assert.equal((await route("practice", admin, client).POST(request({ action: "delete", id: crypto.randomUUID(), confirmation: "DELETE PRACTICE" }))).status, 200);
+    assert.equal((await route("practice", admin, client).POST(request({ action: "feedback", user_id: judges[0].id, note: "Practice feedback" }))).status, 200);
+    assert.equal((await route("practice", admin, client).POST(request({ action: "edit", id: crypto.randomUUID(), total: 100 }))).status, 400);
+  }
+  assert.deepEqual(calls, ["competition_mode", "practice_submissions", "practice_feedback", "competition_mode", "practice_submissions", "practice_feedback"]);
+});
+
+test("practice reads scope competitors, scores and feedback to the signed-in judge", async () => {
+  const judge = judges[0], other = judges[1];
+  const competitor = { id: crypto.randomUUID(), name: "Practice target", division: "Assigned", status: "locked", dq: true, archived: false, position: 1 };
+  const unrelated = { ...competitor, id: crypto.randomUUID(), division: "Unassigned" };
+  const assignment = { division: competitor.division, user_id: judge.id, slot: 1, scoring_type: "technical" };
+  const note = { id: crypto.randomUUID(), user_id: judge.id, note: "Private note" };
+  const tables: Record<string, any[]> = {
+    competition_mode: [{ practice: true, revision: crypto.randomUUID() }],
+    division_judges: [assignment],
+    competitors: [competitor, unrelated],
+    practice_submissions: [],
+    practice_feedback: [note, { ...note, user_id: other.id, note: "Other private note" }],
+    scoring_configuration: [{ config_id: "global", revision: 1, data_revision: 1, rules: DEFAULT_SCORING_RULES }],
+  };
+  const client = { from(table: string) {
+    let rows = [...tables[table]];
+    const builder = {
+      select: () => builder, order: () => builder,
+      eq: (key: string, value: unknown) => { rows = rows.filter(row => row[key] === value); return builder; },
+      single: async () => ({ data: rows[0], error: null }),
+      maybeSingle: async () => ({ data: rows[0], error: null }),
+      then: (resolve: (value: unknown) => void) => resolve({ data: rows, error: null }),
+    };
+    return builder;
+  } };
+  const response = await route("practice", judge, client).GET(new Request("http://localhost/api/practice"));
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.competitors, [{ ...competitor, status: "upcoming", dq: false }]);
+  assert.deepEqual(body.feedback, [note]);
+  assert.equal(body.pointAccess, false);
+  assert.equal(body.rankings.length, 0);
+  assert.equal(body.scoringRules, undefined);
+  tables.competition_mode[0].practice = false;
+  const off = await route("practice", judge, client).GET(new Request("http://localhost/api/practice"));
+  assert.deepEqual((await off.json()).competitors, []);
+});
+
 test("organizer accounts manage the event while division assignments grant scoring", async () => {
   for (const p of [alex, organizer]) {
     assert.equal(access.canManage(p), true);

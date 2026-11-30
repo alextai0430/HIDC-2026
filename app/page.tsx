@@ -337,6 +337,13 @@ export default function Page() {
   const [handbookError, setHandbookError] = useState("");
   const [handbookEmbedError, setHandbookEmbedError] = useState(false);
   const [handbookRefresh, setHandbookRefresh] = useState(0);
+  const [practiceResponse, setPracticeData] = useState<(Pick<Snapshot, "competitors" | "submissions" | "assignments" | "rankings" | "pointAccess" | "scoringRules"> & { viewerId: string; practice: boolean; revision: string; feedback: { id: string; user_id: string; note: string; division?: string; competitor_id?: string }[] }) | null>(null);
+  const [practiceView, setPracticeView] = useState<"Rankings" | "Score Details">("Rankings");
+  const [practiceSaving, setPracticeSaving] = useState(false);
+  const [practiceError, setPracticeError] = useState("");
+  const [feedbackJudge, setFeedbackJudge] = useState("");
+  const [feedbackNote, setFeedbackNote] = useState("");
+  const [feedbackCompetitor, setFeedbackCompetitor] = useState("");
   const [appearance, setAppearance] = useState<AppearancePreferences>(defaultAppearance);
   const [themePreference, setThemePreference] = useState<"system" | "light" | "dark">("light");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -392,7 +399,15 @@ export default function Page() {
     [accountDeleteTarget, setAccountDeleteTarget] = useState<Profile | null>(null),
     [accountDeleteConfirmation, setAccountDeleteConfirmation] = useState(""),
     [accountFormError, setAccountFormError] = useState("");
-  const state = workspace?.snapshot;
+  const officialState = workspace?.snapshot;
+  const practiceData = practiceResponse?.viewerId === officialState?.profile.id ? practiceResponse : null;
+  const practiceScoring = !!practiceData?.practice && ["Technical", "Performance", "Saved Competitors"].includes(tab);
+  const practiceReview = tab === "Practice Data";
+  const practiceContext = practiceScoring || practiceReview;
+  const state = officialState && practiceContext && practiceData ? {
+    ...officialState, ...practiceData, judgeRoster: undefined, scoringWindow: null,
+    audit: undefined, divisions: [...new Set(practiceData.competitors.map(c => c.division))],
+  } : officialState;
   const profile = state?.profile;
   const server = !!profile && canManage(profile);
   const resultsAuthorized = !!profile && canViewOrganizerResults(profile);
@@ -436,7 +451,7 @@ export default function Page() {
     : (state?.assignments ?? []).filter((assignment) => assignment.division === current?.division).map((assignment) => ({ ...assignment, display_name: undefined as string | undefined })))
     .filter((assignment) => assignmentScoringType(assignment, state?.profiles?.find((judge) => judge.id === assignment.user_id)) === (tab === "Performance" ? "performance" : "technical"))
     .sort((a, b) => a.slot - b.slot);
-  const selectedJudgeId = server
+  const selectedJudgeId = server && !practiceScoring
     ? (tab === "Performance" ? performanceViewJudgeId : technicalViewJudgeId)
     : profile?.id ?? "";
   const viewingJudgeId = currentRoleAssignments.some((assignment) => assignment.user_id === selectedJudgeId)
@@ -460,11 +475,10 @@ export default function Page() {
     !!currentAssignment &&
     assignmentScoringType(currentAssignment, profile) === (tab === "Performance" ? "performance" : "technical") &&
     !!current &&
-    (demo || (state?.scoringWindow?.competitor_id === current.id &&
+    (practiceScoring ? online && !practiceSaving && !!practiceData && viewingJudgeId === profile.id : demo || (state?.scoringWindow?.competitor_id === current.id &&
       !!state.scoringWindow.revision && !!state.scoringWindow.token)) &&
     !current.archived &&
-    current.status === "active" &&
-    !submissionSubmitted;
+    (practiceScoring || (current.status === "active" && !submissionSubmitted));
   const canViewCurrentPerformancePoints = canViewLivePerformancePoints(displayed) ||
     (tab === "Performance" && profile?.role === "performance_judge" && canScore);
   const allDivisions = Array.from(new Set([
@@ -531,9 +545,12 @@ export default function Page() {
         visibleSubmissions,
       ),
     }));
-    download(scoreDetailsExportContent(sections, canViewPoints, format), format, name);
+    const content = scoreDetailsExportContent(sections, canViewPoints, format);
+    download(practiceReview ? "PRACTICE SCORE DETAILS\r\n" + content : content, format, practiceReview ? "practice-" + name : name);
   };
-  const syncStatus = demo
+  const syncStatus = practiceScoring
+    ? practiceSaving ? "Saving practice score…" : practiceError ? "Practice sync needs attention" : "Practice score synced"
+    : demo
     ? "Score saved locally · demo"
     : syncError && workspace?.queue.length
       ? "Sync failed · score saved locally"
@@ -824,8 +841,31 @@ export default function Page() {
       setRefreshingCompetitor(false);
     }
   }, [commit, fetchState]);
+  const refreshPractice = useCallback(async () => {
+    if (demo || !navigator.onLine) return;
+    const userId = ref.current?.snapshot.profile.id;
+    if (!userId) return;
+    const result = await api<NonNullable<typeof practiceData>>("practice", undefined,
+      adminUnlockToken ? { adminUnlockToken, showPoints } : undefined);
+    if (ref.current?.snapshot.profile.id === userId) { setPracticeData(result); setPracticeError(""); }
+  }, [adminUnlockToken, showPoints]);
+  useEffect(() => {
+    if (!officialState?.profile.id || demo) return;
+    let running = false;
+    const update = () => {
+      if (running) return;
+      running = true;
+      void refreshPractice().catch(error => setPracticeError(error.message)).finally(() => { running = false; });
+    };
+    update();
+    const timer = setInterval(update, 5000);
+    const channel = supabase?.channel("practice-mode").on("postgres_changes", { event: "UPDATE", schema: "public", table: "live_signal" }, update).subscribe();
+    window.addEventListener("online", update);
+    return () => { clearInterval(timer); window.removeEventListener("online", update); if (channel) void supabase?.removeChannel(channel); };
+  }, [officialState?.profile.id, refreshPractice]);
+  useEffect(() => { setSelected(null); }, [practiceData?.practice]);
   const sync = useCallback(async () => {
-    if (demo || busy.current || !navigator.onLine || !ref.current?.queue.length)
+    if (practiceData?.practice || demo || busy.current || !navigator.onLine || !ref.current?.queue.length)
       return;
     busy.current = true;
     setSyncing(true);
@@ -869,7 +909,7 @@ export default function Page() {
       busy.current = false;
       setSyncing(false);
     }
-  }, [commit, fetchState]);
+  }, [commit, fetchState, practiceData?.practice]);
   const reconcilePendingOfflineWork = useCallback(async () => {
     try {
       if (demo || !navigator.onLine) throw new Error("Reconnect before reconciling saved work.");
@@ -1004,13 +1044,13 @@ export default function Page() {
     return () => media.removeEventListener("change", apply);
   }, [themePreference, appearance]);
   useEffect(() => {
-    if (adminUnlocked && showPoints && state && !state.pointAccess) {
+    if (adminUnlocked && showPoints && officialState && !officialState.pointAccess) {
       setAdminUnlocked(false);
       setAdminUnlockToken(null);
       setShowPoints(false);
       setAdminPasswordError("Admin access expired. Enter the Admin password again.");
     }
-  }, [adminUnlocked, showPoints, state?.pointAccess]);
+  }, [adminUnlocked, showPoints, officialState?.pointAccess]);
   useEffect(() => {
     if (tab !== "Handbook" || !handbookAccess.length) {
       setHandbooks([]);
@@ -1047,7 +1087,7 @@ export default function Page() {
   }, [tab, profile?.id, profile?.username, profile?.role, profile?.is_admin, profile?.active, handbookAccess.join(","), handbookRefresh]);
   useEffect(() => {
     if (!profile) return;
-    if (tab === "Handbook" && !handbookAccess.length) {
+    if ((tab === "Handbook" && !handbookAccess.length) || (tab === "Practice Data" && !resultsAuthorized)) {
       setTab(defaultScoreTab(state!));
       return;
     }
@@ -1125,6 +1165,14 @@ export default function Page() {
     payload: Record<string, unknown>,
   ) => {
     if (!canScore || !current) return;
+    if (practiceScoring && practiceData) {
+      setPracticeSaving(true);
+      const op = { id: uid(), competitor_id: current.id, expected_version: own?.version ?? 0,
+        kind, payload, practice: true, scoring_window_revision: practiceData.revision, scoring_window_token: practiceData.revision };
+      void api("sync", op).then(refreshPractice).then(() => setNotice("Practice score saved"))
+        .catch(error => { setPracticeError(error.message); setSyncError(error.message); }).finally(() => setPracticeSaving(false));
+      return;
+    }
     const competitorId = current.id;
     const submitting = kind === "finish" && payload.finished === true;
     if (submitting) {
@@ -1189,8 +1237,8 @@ export default function Page() {
     setExecution("E0");
     setFeatures([]);
     setEditing(null);
-    if (!server) setSelected(active?.id ?? null);
-  }, [active?.id, server]);
+    if (!server && !practiceScoring) setSelected(active?.id ?? null);
+  }, [active?.id, server, practiceScoring]);
   const clear = () => {
     setTrick("");
     setLevel(1);
@@ -1221,7 +1269,7 @@ export default function Page() {
     if (!canScore) return;
     setModal({
       title: "Submit Score?",
-      body: "Submit your score for this competitor? You will not be able to make further edits unless an organizer reopens it.",
+      body: practiceScoring ? "Submit this practice score? You may edit and resubmit it later." : "Submit your score for this competitor? You will not be able to make further edits unless an organizer reopens it.",
       action: () => persistAction("finish", { finished: true }),
       confirmLabel: "Submit",
     });
@@ -1856,7 +1904,7 @@ export default function Page() {
         <p>Restoring your locally saved workspace…</p>
       </div>
     );
-  if (!state)
+  if (!state || !workspace)
     return (
       <main className="login" data-theme="light">
         <div className="login-card">
@@ -1913,6 +1961,7 @@ export default function Page() {
     ...(resultsAuthorized ? ["Score Details"] : []),
     "Saved Competitors",
     ...(resultsAuthorized ? ["Rankings"] : []),
+    ...(resultsAuthorized ? ["Practice Data"] : []),
     "Admin",
   ];
   return (
@@ -2155,6 +2204,11 @@ export default function Page() {
         </div>
       )}
       <main className="workspace">
+        <div className="panel practice-mode-banner" role="status">
+          <strong>{practiceData?.practice ? "PRACTICE MODE" : practiceData || demo ? "COMPETITION MODE" : "CHECKING SCORING MODE…"}</strong>
+          {practiceData?.practice && <span>Practice scores are separate from official results. Select an assigned competitor to rehearse.</span>}
+          {practiceError && <span role="alert">Mode or practice sync needs attention: {practiceError}</span>}
+        </div>
         <div className="page-heading">
           <div>
             <div className="eyebrow">
@@ -2189,6 +2243,30 @@ export default function Page() {
             )}
           </div>
         </div>
+        {practiceScoring && (tab === "Technical" || tab === "Performance") && (
+          <section className="panel practice-mode-banner">
+            <label>Practice competitor <select value={selected ?? ""} onChange={e => { setSelected(e.target.value || null); clear(); }}>
+              <option value="">Select a competitor</option>
+              {practiceData?.competitors.filter(c => practiceData.assignments?.some(a => a.user_id === profile?.id && a.division === c.division && a.scoring_type === (tab === "Technical" ? "technical" : "performance"))).map(c => <option key={c.id} value={c.id}>{c.division} · {c.name}</option>)}
+            </select></label>
+            {practiceSaving && <span>Saving practice score…</span>}
+            {!online && <span>Reconnect to score in Practice Mode.</span>}
+          </section>
+        )}
+        {tab === "Saved Competitors" && practiceData?.feedback.filter(n => n.user_id === profile?.id).length ? (
+          <section className="panel practice-mode-banner"><strong>Practice feedback</strong>{practiceData.feedback.filter(n => n.user_id === profile?.id).map(n => <p key={n.id}>{n.division ? n.division + " · " : ""}{practiceData.competitors.find(c => c.id === n.competitor_id)?.name ? practiceData.competitors.find(c => c.id === n.competitor_id)?.name + " · " : ""}{n.note}</p>)}</section>
+        ) : null}
+        {practiceReview && resultsAuthorized && practiceData && (
+          <section className="panel practice-mode-banner">
+            <strong>Practice Data — separate from official results</strong>
+            <div className="row-actions"><button onClick={() => setPracticeView("Rankings")}>Practice Rankings</button><button onClick={() => setPracticeView("Score Details")}>Practice Score Details</button></div>
+            <label>Judge feedback <select value={feedbackJudge} onChange={e => setFeedbackJudge(e.target.value)}><option value="">Select judge</option>{officialState?.profiles?.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            <label>Optional competitor <select value={feedbackCompetitor} onChange={e => setFeedbackCompetitor(e.target.value)}><option value="">General feedback</option>{practiceData.competitors.map(c => <option key={c.id} value={c.id}>{c.division} · {c.name}</option>)}</select></label>
+            <textarea maxLength={4000} value={feedbackNote} onChange={e => setFeedbackNote(e.target.value)} placeholder="Private feedback for this judge" />
+            <button disabled={!feedbackJudge || !feedbackNote.trim()} onClick={() => void api("practice", { action: "feedback", user_id: feedbackJudge, note: feedbackNote, ...(feedbackCompetitor ? { competitor_id: feedbackCompetitor, division: practiceData.competitors.find(c => c.id === feedbackCompetitor)?.division } : {}) }).then(() => { setFeedbackNote(""); return refreshPractice(); }).catch(e => setSyncError(e.message))}>Save feedback</button>
+            {practiceData.feedback.map(n => <p key={n.id}><b>{officialState?.profiles?.find(p => p.id === n.user_id)?.name ?? "Judge"}</b> · {n.division ? n.division + " · " : ""}{n.note}</p>)}
+          </section>
+        )}
         {tab === "Handbook" && handbookAccess.length > 0 && (
           <section className="panel handbook-panel" aria-label="Judge handbook">
             <div className="panel-heading handbook-heading">
@@ -2259,7 +2337,7 @@ export default function Page() {
                   <span
                     className={`pill ${current?.status === "active" ? "live" : ""}`}
                   >
-                    {current?.status === "active"
+                  {practiceScoring ? "Practice" : current?.status === "active"
                       ? "Active routine"
                       : (current?.status ?? "Waiting")}
                   </span>
@@ -2267,7 +2345,7 @@ export default function Page() {
                 <h2>{current?.name ?? "Waiting for the next competitor"}</h2>
                 <span>
                   {current?.division ??
-                    "The organizer will activate a routine shortly."}
+                    (practiceScoring ? "Select an assigned competitor above." : "The organizer will activate a routine shortly.")}
                 </span>
               </div>
               <div className="routine-meta">
@@ -2281,7 +2359,7 @@ export default function Page() {
                 </b>
               </div>
               <div className="strip-actions">
-                {server && (
+                {server && !practiceScoring && (
                   <label>
                     View judge{" "}
                     <select
@@ -2301,7 +2379,7 @@ export default function Page() {
                     </select>
                   </label>
                 )}
-                {submissionSubmitted ? (
+                {submissionSubmitted && !practiceScoring ? (
                   <span className="submission-locked-label" role="status" aria-live="polite">
                     <Lock size={15} /> Submitted — Waiting for the next competitor
                   </span>
@@ -2338,7 +2416,7 @@ export default function Page() {
                 )}
               </div>
             </section>
-            {!active && (
+            {!active && !practiceScoring && (
               <section className="panel scoring-empty-state" role="status" aria-live="polite">
                 <div>
                   <h2>No competitor is currently available for scoring.</h2>
@@ -2447,7 +2525,7 @@ export default function Page() {
                   </div>
                 </aside>
                   <div className="scoring-controls">
-                  {submissionSubmitted ? (
+                  {submissionSubmitted && !practiceScoring ? (
                     <section className="panel submission-locked-state" role="status" aria-live="polite">
                       <Lock size={18} />
                       <div>
@@ -2666,7 +2744,7 @@ export default function Page() {
                             ? "Syncing score…"
                             : "Score synced"}
                     </span>
-                    {!submissionSubmitted && (
+                    {(!submissionSubmitted || practiceScoring) && (
                       <button
                         disabled={!canScore}
                         className="danger-quiet"
@@ -2691,7 +2769,7 @@ export default function Page() {
             ) : (
               <div className="performance-layout">
                 <div className="panel category-panel">
-                  {submissionSubmitted && (
+                  {submissionSubmitted && !practiceScoring && (
                     <div className="submission-locked-state performance-locked-state" role="status" aria-live="polite">
                       <Lock size={18} />
                       <div>
@@ -2713,7 +2791,7 @@ export default function Page() {
                             : "***"}
                         </strong>
                       </div>
-                      {!submissionSubmitted && (
+                      {(!submissionSubmitted || practiceScoring) && (
                         <div className="rating-options">
                           {Array.from({ length: 11 }, (_, n) => n * 0.5).map(
                             (value) => (
@@ -2783,7 +2861,7 @@ export default function Page() {
         {tab === "Saved Competitors" && (
           <section className="panel records">
             <div className="panel-heading">
-              <h3>Performance Order</h3>
+              <h3>{practiceScoring ? "Practice Competitors" : "Performance Order"}</h3>
               <select
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
@@ -2833,7 +2911,7 @@ export default function Page() {
                             <span
                               className={`pill ${c.status === "active" ? "live" : ""}`}
                             >
-                              {c.status}
+                              {practiceScoring ? "Practice" : c.status}
                             </span>
                           </td>
                           <td>
@@ -2865,7 +2943,7 @@ export default function Page() {
                               <button
                                 disabled={
                                   !isAssignedJudge(profile!) ||
-                                  (!s && c.status !== "active")
+                                  (!practiceScoring && !s && c.status !== "active")
                                 }
                                 onClick={() => {
                                   setSelected(c.id);
@@ -2888,12 +2966,12 @@ export default function Page() {
             </div>
           </section>
         )}
-        {tab === "Rankings" && resultsAuthorized && server && (
+        {(tab === "Rankings" || (practiceReview && practiceView === "Rankings" && !!practiceData)) && resultsAuthorized && server && (
           <section className="panel records results-panel">
             <div className="results-heading">
               <div>
-                <span className="eyebrow">COMPETITION RESULTS</span>
-                <h2><Trophy size={21} /> Rankings</h2>
+                <span className="eyebrow">{practiceReview ? "PRACTICE RESULTS" : "COMPETITION RESULTS"}</span>
+                <h2><Trophy size={21} /> {practiceReview ? "Practice Rankings" : "Rankings"}</h2>
                 <p>{resultsDivision || "No division selected"} · {resultsDivisionCompetitors.length} competitors</p>
               </div>
               <div className="results-selectors">
@@ -2929,10 +3007,10 @@ export default function Page() {
                 {(["csv", "txt"] as const).map((format) => (
                   <button key={format} onClick={() => download(
                     format === "txt"
-                      ? rankingResultsExportText(divisionResults, resultsJudges, resultsView, canViewPoints)
-                      : rankingResultsExportRows(divisionResults, resultsJudges, resultsView, canViewPoints),
+                      ? (practiceReview ? "PRACTICE RANKINGS\r\n" : "") + rankingResultsExportText(divisionResults, resultsJudges, resultsView, canViewPoints)
+                      : rankingResultsExportRows(divisionResults, resultsJudges, resultsView, canViewPoints).map(row => practiceReview ? { Mode: "Practice", ...row } : row),
                     format,
-                    `rankings-${resultsDivision.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${resultsView.split(":")[0]}`,
+                    `${practiceReview ? "practice-" : ""}rankings-${resultsDivision.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${resultsView.split(":")[0]}`,
                   )}>
                     <Download size={14} /> Export {format.toUpperCase()}
                   </button>
@@ -2990,12 +3068,12 @@ export default function Page() {
             )}
           </section>
         )}
-        {tab === "Score Details" && resultsAuthorized && server && (
+        {(tab === "Score Details" || (practiceReview && practiceView === "Score Details" && !!practiceData)) && resultsAuthorized && server && (
           <section className="panel records score-details-panel">
             <div className="results-heading details-heading">
               <div>
-                <span className="eyebrow">COMPETITOR RECORD</span>
-                <h2><Layers size={21} /> Score Details</h2>
+                <span className="eyebrow">{practiceReview ? "PRACTICE RECORD" : "COMPETITOR RECORD"}</span>
+                <h2><Layers size={21} /> {practiceReview ? "Practice Score Details" : "Score Details"}</h2>
                 <p>Review each assigned judge’s score for one competitor.</p>
               </div>
               <div className="results-selectors">
@@ -3070,7 +3148,8 @@ export default function Page() {
                                   <div className="performance-detail-total"><span>Raw total</span><b>{canViewSubmissionPoints(saved) ? fmt(saved.total) : "***"}</b></div>
                                 </div>
                               )}
-                              {server && (
+                              {practiceReview && <button onClick={() => setModal({ title: "Delete practice score?", body: `Delete only Judge ${judge.roster_order}'s practice submission for ${detailsCompetitor.name}. Official scores are unchanged.`, danger: true, confirmLabel: "Delete practice score", action: () => void api("practice", { action: "delete", id: saved.id, confirmation: "DELETE PRACTICE" }).then(refreshPractice).catch(e => setSyncError(e.message)) })}>Delete practice score</button>}
+                              {server && !practiceReview && (
                                 <div className="row-actions score-detail-actions">
                                   {!saved.finished && <button disabled={demo} onClick={() => setModal({
                                     title: "Mark this submission submitted?",
@@ -3107,7 +3186,7 @@ export default function Page() {
             ) : (
               <div className="empty-state">No competitors with score records are available.</div>
             )}
-            {server && (
+            {server && !practiceReview && (
               <>
                 <h3 className="audit-title">Audit History</h3>
                 {!demo && canViewPoints && !!state.audit?.length && (
@@ -3227,6 +3306,9 @@ export default function Page() {
         )}
         {tab === "Server Access Control" && server && (
           <div className="organizer">
+            {resultsAuthorized && !demo && <section className="panel practice-mode-banner"><strong>Global scoring mode</strong>
+              <button disabled={!practiceData} onClick={() => setModal({ title: practiceData?.practice ? "Return to Competition Mode?" : "Enable Practice Mode?", body: "Practice scores remain separate and saved. All judges will switch modes.", action: () => void api("practice", { action: "mode", practice: !practiceData?.practice }).then(refreshPractice).catch(e => setSyncError(e.message)) })}>{practiceData?.practice ? "Switch to Competition Mode" : "Switch to Practice Mode"}</button>
+            </section>}
             <section className="panel">
               <div className="panel-heading">
                 <h3>

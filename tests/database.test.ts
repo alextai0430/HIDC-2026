@@ -650,6 +650,7 @@ test("PostgreSQL migration enforces RLS, lifecycle, deduplication, versions and 
   await db.exec(migration("track_competitor_score_operations_and_delete_division.sql"));
   await db.exec(migration("_patch_performance_scores_by_category.sql"));
   await db.exec(migration("20261001043822_division_centered_event_management.sql"));
+  await db.exec(migration("_practice_mode.sql"));
   assert.equal((await db.query<{ count: number }>("select count(*)::int as count from operations where competitor_id=$1", [comp])).rows[0].count > 0, true, "legacy score receipts are backfilled from unambiguous same-transaction audit records");
   assert.equal((await db.query<{ allowed: boolean }>("select has_function_privilege('anon','public.delete_division(uuid,text,text)','execute') as allowed")).rows[0].allowed, false);
   assert.equal((await db.query<{ allowed: boolean }>("select has_function_privilege('authenticated','public.delete_division(uuid,text,text)','execute') as allowed")).rows[0].allowed, false);
@@ -1062,6 +1063,42 @@ test("PostgreSQL migration enforces RLS, lifecycle, deduplication, versions and 
   assert.notEqual(signalAfterEmptyDelete, signalBeforeEmptyDelete, "empty-division deletion still signals connected clients to refresh");
   assert.equal((await db.query("select 1 from divisions where name=$1", [emptyDivision])).rows.length, 0);
   assert.equal((await db.query("select 1 from divisions where name=$1", [preservedDivision])).rows.length, 1);
+
+  // Practice uses an independent receipt and submission table, even when the
+  // official competitor has never been activated.
+  const officialBeforePractice = (await db.query("select * from submissions where competitor_id=$1 order by slot", [preservedCompetitor])).rows;
+  const practiceRevision = crypto.randomUUID();
+  await db.query("update competition_mode set practice=true,revision=$1", [practiceRevision]);
+  const practiceOp = (user: string, id: string, version: number, kind: string, payload: object) =>
+    db.query("select apply_practice_score($1,$2,$3,$4,$5,$6,$7)", [user,id,preservedCompetitor,version,kind,JSON.stringify(payload),practiceRevision]);
+  const event = { id: crypto.randomUUID(), trick: "T 1D", level: 1.5, features: [], execution: "E0", at: new Date().toISOString() };
+  const practiceReceipt = crypto.randomUUID();
+  await practiceOp(technicalFour, practiceReceipt, 0, "put_event", event);
+  await practiceOp(technicalFour, practiceReceipt, 0, "put_event", event);
+  await practiceOp(technicalFour, crypto.randomUUID(), 1, "finish", { finished: true });
+  await practiceOp(technicalFour, crypto.randomUUID(), 2, "put_event", { ...event, level: 2 });
+  await practiceOp(technicalFour, crypto.randomUUID(), 3, "finish", { finished: true });
+  await practiceOp(performanceTwo, crypto.randomUUID(), 0, "performance", { patches: [{ index: 2, value: 4.5 }] });
+  await practiceOp(performanceTwo, crypto.randomUUID(), 1, "finish", { finished: true });
+  await assert.rejects(practiceOp(technicalThree, crypto.randomUUID(), 0, "put_event", event), /Practice assignment required/);
+  await assert.rejects(practiceOp(performanceTwo, crypto.randomUUID(), 2, "put_event", event), /Practice scoring role mismatch/);
+  const practiceRows = (await db.query<any>("select * from practice_submissions where competitor_id=$1 order by slot", [preservedCompetitor])).rows;
+  assert.equal(practiceRows.length, 2);
+  assert.equal(practiceRows[0].events.length, 1);
+  assert.equal(practiceRows[0].events[0].level, 2);
+  assert.equal(practiceRows[1].performance[2], 4.5);
+  assert.ok(practiceRows.every(row => row.finished));
+  await assert.rejects(db.query("select apply_score($1,1,$2,$3,0,'finish',$4,$5,$6)", [technicalFour,crypto.randomUUID(),preservedCompetitor,JSON.stringify({finished:true}),practiceRevision,practiceRevision]), /Official scoring is paused/);
+  await db.query("update competition_mode set practice=false,revision=$1", [crypto.randomUUID()]);
+  await assert.rejects(practiceOp(technicalFour, crypto.randomUUID(), 4, "finish", { finished: true }), /Practice session changed/);
+  assert.deepEqual((await db.query("select * from practice_submissions where competitor_id=$1 order by slot", [preservedCompetitor])).rows, practiceRows);
+  assert.deepEqual((await db.query("select * from submissions where competitor_id=$1 order by slot", [preservedCompetitor])).rows, officialBeforePractice);
+  await db.exec("set role authenticated");
+  await assert.rejects(db.query("select * from practice_submissions"), /permission denied/);
+  await assert.rejects(db.query("select * from practice_feedback"), /permission denied/);
+  await db.exec("reset role");
+  await db.query("delete from practice_submissions where id=$1", [practiceRows[0].id]);
+  assert.deepEqual((await db.query("select * from submissions where competitor_id=$1 order by slot", [preservedCompetitor])).rows, officialBeforePractice);
 
   await db.exec("set role authenticated");
   await assert.rejects(db.query("select * from competitors"), /permission denied/);
