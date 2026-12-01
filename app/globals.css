@@ -354,6 +354,21 @@ nav button:hover:not(:disabled) {
   font-size: 13px;
   margin-top: 5px;
 }
+.scoring-judge-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.scoring-judge-number {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--teal-bg);
+  color: var(--teal);
+  font-weight: 600;
+}
 .heading-actions {
   display: flex;
   align-items: center;

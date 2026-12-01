@@ -482,6 +482,14 @@ export default function Page() {
     : (state?.assignments ?? []).filter((assignment) => assignment.division === current?.division).map((assignment) => ({ ...assignment, display_name: undefined as string | undefined })))
     .filter((assignment) => assignmentScoringType(assignment, state?.profiles?.find((judge) => judge.id === assignment.user_id)) === (tab === "Performance" ? "performance" : "technical"))
     .sort((a, b) => a.slot - b.slot);
+  const ownScoringAssignments = (state?.assignments ?? []).filter(assignment =>
+    assignment.user_id === profile?.id && assignmentScoringType(assignment, profile) === (tab === "Performance" ? "performance" : "technical"),
+  );
+  const scoringIdentityAssignments = current
+    ? currentRoleAssignments.filter(assignment => assignment.user_id === profile?.id)
+    : practiceScoring && practiceDivision
+      ? ownScoringAssignments.filter(assignment => assignment.division === practiceDivision)
+      : ownScoringAssignments;
   const selectedJudgeId = server
     ? (tab === "Performance" ? performanceViewJudgeId : technicalViewJudgeId) || profile?.id || ""
     : profile?.id ?? "";
@@ -2282,6 +2290,12 @@ export default function Page() {
                   ? "Performance Scoring"
                   : tab}
             </h1>
+            {scoringTab && profile && <p className="scoring-judge-identity">
+              <strong>{profile.name || profile.username}</strong>
+              {scoringIdentityAssignments.length ? scoringIdentityAssignments.map(assignment => (
+                <span key={`${assignment.division}:${assignment.slot}`} className="scoring-judge-number">Judge {assignment.slot}{!current ? ` · ${assignment.division}` : ""}</span>
+              )) : <span className="muted">No judge assignment for this scoring view</span>}
+            </p>}
           </div>
           <div className="heading-actions">
             {(tab === "Technical" || tab === "Performance") && (
@@ -2442,7 +2456,7 @@ export default function Page() {
                     >
                       {currentRoleAssignments.map((assignment) => (
                           <option value={assignment.user_id} key={assignment.user_id}>
-                            {state?.profiles?.find((candidate) => candidate.id === assignment.user_id)?.name ?? assignment.display_name ?? "Former judge"}
+                            Judge {assignment.slot} · {state?.profiles?.find((candidate) => candidate.id === assignment.user_id)?.name ?? assignment.display_name ?? "Former judge"}
                           </option>
                         ))}
                     </select>

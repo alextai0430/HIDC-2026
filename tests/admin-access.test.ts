@@ -925,6 +925,9 @@ test("state endpoint masks score data until unlock and only returns own judge po
       assert.equal(hiddenBody.audit, undefined);
       assert.equal(hiddenBody.profiles, undefined);
       assert.deepEqual(hiddenBody.competitors.map((row: any) => row.id), [competitor.id]);
+      assert.equal(hiddenBody.judgeRoster.length, 1);
+      assert.equal(hiddenBody.judgeRoster[0].user_id, p.id);
+      assert.equal(hiddenBody.judgeRoster[0].roster_order, scoringProfiles.findIndex(row => row.id === p.id) + 1);
       assert.equal(hiddenBody.profile.avatar_path, undefined);
       assert.equal(hiddenBody.profile.password, undefined);
       assert.equal(hiddenBody.profile.password_hash, undefined);

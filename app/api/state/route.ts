@@ -90,6 +90,7 @@ export async function GET(req: Request) {
       scoringConfigRevision: scoringConfiguration.revision,
       submissions,
       assignments,
+      judgeRoster: visibleRoster.filter(row => competitors.some((competitor: any) => competitor.id === row.competitor_id)),
       scoringWindow,
     };
     if (fullAccess) {
