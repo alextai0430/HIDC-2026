@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, Save, SlidersHorizontal } from "lucide-react";
 import { api } from "@/lib/supabase";
-import { deductions, executionLabels, executionOptions, tricks } from "@/lib/model";
+import { deductions, executionLabels, executionOptions, technicalEventLabel, tricks } from "@/lib/model";
 import type { Execution, ScoringConfiguration, ScoringRules } from "@/lib/model";
 import type { ScoringConfigurationImpact } from "@/lib/scoring-config";
 import { technicalLevels } from "@/lib/technical-controls";
@@ -309,7 +309,7 @@ export default function TechnicalPointConfiguration({
               <div className="point-config-fields" data-category="deduction">
                 {deductions.map((deduction) => (
                   <label key={deduction}>
-                    <span>{deduction}</span>
+                    <span>{technicalEventLabel(deduction)}</span>
                     <input type="number" min="-1000" max="0" step="0.1" value={draft.deductions[deduction] ?? ""} onChange={(event) => setValue("deductions", deduction, event.target.value)} aria-label={`${deduction} value`} disabled={busy} />
                   </label>
                 ))}

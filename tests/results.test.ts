@@ -214,7 +214,7 @@ test("competitor details keep every assigned judge together and preserve event/c
   assert.equal(lines[4], "Mode: Competition");
   assert.doesNotMatch(exported, /2026-11-01T12:03:00/);
   assert.ok(lines.includes("1, #3DL2E-2: 12.34"));
-  assert.ok(lines.includes("2, Unintentional Drop: -0.3"));
+  assert.ok(lines.includes("2, Drop: -0.3"));
   assert.ok(lines.includes("3, F3DL1E0 [T1 + A]: 56.78"));
   assert.ok(lines.includes("4, T2DL1.5E0: 1.5"));
   assert.ok(lines.includes("Technical Total: 70.32"));
@@ -331,7 +331,7 @@ test("competitor details keep every assigned judge together and preserve event/c
   assert.ok(textDetails.includes("Judge | Judge 1"));
   assert.ok(textDetails.includes("# | Trick / deduction | Final"));
   assert.ok(textDetails.includes("1 | #3DL2E-2 | 12.34"));
-  assert.ok(textDetails.includes("2 | Unintentional Drop | -0.3"));
+  assert.ok(textDetails.includes("2 | Drop | -0.3"));
   assert.ok(textDetails.includes("3 | F3DL1E0 [T1 + A] | 56.78"));
   assert.ok(textDetails.includes("Control | 1"));
   assert.ok(textDetails.includes("Performance Total | 21"));

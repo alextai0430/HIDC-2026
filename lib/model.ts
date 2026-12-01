@@ -38,6 +38,11 @@ export const deductions = [
   "Time Violation",
   "Other Rule Violation",
 ];
+export function technicalEventLabel(trick: string): string {
+  if (trick === "Unintentional Drop") return "Drop";
+  if (trick === "Time Violation") return "Time";
+  return trick;
+}
 export const executionOptions = ["E0", "E-1", "E-2", "E-3", "E-4"] as const;
 export type Execution = (typeof executionOptions)[number];
 export type DivisionFormat = "solo" | "team";

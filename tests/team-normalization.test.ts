@@ -22,19 +22,21 @@ const submissions: Submission[] = assignments.map(a => ({
 }));
 test("Team Technical normalizes each judge independently before weighting, without scaling the winner", () => {
   const result = rankGlobal([competitor], submissions, rules, assignments)[0];
-  assert.deepEqual(result.technicalPercentages, [0.8, 0.8]);
-  assert.equal(result.scaled, 56);
+  assert.ok(result.technicalPercentages);
+  assert.ok(Math.abs(result.technicalPercentages[0]! - 0.9146101038546527) < 1e-12);
+  assert.ok(Math.abs(result.technicalPercentages[1]! - 0.8746896591546225) < 1e-12);
+  assert.ok(Math.abs(result.scaled! - 62.625491705324634) < 1e-12);
   assert.equal(result.average, 24);
-  assert.equal(result.final, 80);
+  assert.ok(Math.abs(result.final! - 86.62549170532463) < 1e-12);
   assert.equal(result.complete, true);
   assert.equal(rankGlobal([competitor], submissions.slice(0, 3), rules, assignments)[0].complete, false);
   const rows = rankDivisionView([result], competitor.division, "overall");
   const judges = assignments.map(a => ({ ...a, roster_order: a.slot }));
   const csv = rankingResultsExportRows(rows, judges, "overall", true)[0];
   assert.equal(csv["Technical · Judge 1 maximum"], 50);
-  assert.equal(csv["Technical · Judge 2 normalized %"], 80);
+  assert.equal(csv["Technical · Judge 2 normalized %"], 87.469);
   assert.equal(csv["Performance · Judge 3 maximum"], 30);
-  assert.equal(csv["Weighted Final /100"], 80);
+  assert.equal(csv["Weighted Final /100"], 86.625);
   assert.match(rankingResultsExportText(rows, judges, "overall", true), /normalized %/);
   const organizer: Profile = { id: "organizer", role: "organizer", name: "Organizer", active: true };
   const visible = submissions.map(s => stateSubmissionForProfile(organizer, s, true, rules));
@@ -43,13 +45,18 @@ test("Team Technical normalizes each judge independently before weighting, witho
     const output = scoreDetailsExportContent(sections, true, format);
     assert.match(output, /TEAM TECHNICAL SCORES/);
     assert.match(output, /Saved maximum/);
-    assert.match(output, /Weighted Final \/100.*80/);
+    assert.match(output, /Weighted Final \/100.*86\.625/);
     assert.doesNotMatch(output, /\bt1\b|\bp1\b/);
     assert.doesNotMatch(scoreDetailsExportContent(sections, false, format), /Weighted Final \/100|Difficulty.*40/);
   }
 });
-test("Team difficulty times execution is normalized to 50 without Solo modifiers or deductions", () => {
-  assert.equal(teamTechnicalTotal(team(40,45), rules), 36);
+test("Team weighted geometric mean favors execution while keeping the fixed maximum of 50", () => {
+  assert.ok(Math.abs(teamTechnicalTotal(team(40,45), rules) - 42.929072433157664) < 1e-12);
+  assert.equal(teamTechnicalTotal(team(25,25), rules), 25);
+  assert.equal(teamTechnicalTotal(team(30,30), rules), 30);
+  assert.ok(Math.abs(teamTechnicalTotal(team(20,50), rules) - 34.65724215775732) < 1e-12);
+  assert.ok(teamTechnicalTotal(team(20,50), rules) > teamTechnicalTotal(team(30,30), rules));
+  assert.ok(teamTechnicalTotal(team(25,40), rules) > teamTechnicalTotal(team(40,25), rules));
   assert.equal(teamTechnicalTotal(team(50,50), rules), 50);
   assert.equal(teamTechnicalTotal(team(50,0), rules), 0);
   assert.equal(teamTechnicalTotal(team(0,50), rules), 0);

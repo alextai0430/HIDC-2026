@@ -46,6 +46,7 @@ import {
   categories,
   Competitor,
   deductions,
+  technicalEventLabel,
   demoCompetitors,
   divisions,
   executionLabels,
@@ -196,7 +197,7 @@ function SubmissionEventDetail({
     >
       <div className="detail-event-main">
         <b className="detail-event-title">
-          <span className="detail-event-index">{index + 1}.</span> {event.trick}
+          <span className="detail-event-index">{index + 1}.</span> {technicalEventLabel(event.trick)}
         </b>
         <code className="detail-event-notation">{compactTechnicalNotation(event)}</code>
         <span className="detail-event-meta">
@@ -225,7 +226,7 @@ const hotkeyActionLabel = (action: string) => {
   if (action === "finish") return "Submit score";
   if (action.startsWith("level:")) return `Level ${action.slice("level:".length)}`;
   if (action.startsWith("tab:")) return `Go to ${action.slice("tab:".length)}`;
-  return action;
+  return technicalEventLabel(action);
 };
 type ScoringType = "technical" | "performance";
 type JudgeAssignment = { division: string; slot: number; user_id: string; scoring_type?: ScoringType };
@@ -380,6 +381,7 @@ export default function Page() {
     [level, setLevel] = useState(1),
     [execution, setExecution] = useState<(typeof executionOptions)[number]>("E0"),
     [features, setFeatures] = useState<string[]>([]),
+    [persistentTrickInput, setPersistentTrickInput] = useState(true),
     [editing, setEditing] = useState<Event | null>(null),
     [hotkeys, setHotkeys] = useState(defaultKeys),
     [keysEnabled, setKeysEnabled] = useState(true),
@@ -1280,8 +1282,8 @@ export default function Page() {
     setEditing(null);
     if (!server && !practiceScoring) setSelected(active?.id ?? null);
   }, [active?.id, server, practiceScoring]);
-  const clear = () => {
-    setTrick("");
+  const clear = (retainedTrick = "") => {
+    setTrick(retainedTrick);
     setLevel(1);
     setExecution("E0");
     setFeatures([]);
@@ -1298,12 +1300,12 @@ export default function Page() {
       ...(!deductions.includes(trick) ? { execution } : {}),
       at: editing?.at ?? new Date().toISOString(),
     });
-    clear();
+    clear(persistentTrickInput && !editing && !deductions.includes(trick) ? trick : "");
   };
   const remove = (event: Event) =>
     setModal({
       title: "Remove This Event?",
-      body: `${event.trick} will be removed from the sequence. Its history remains in the audit log.`,
+      body: `${technicalEventLabel(event.trick)} will be removed from the sequence. Its history remains in the audit log.`,
       action: () => persistAction("delete_event", { id: event.id }),
     });
   const finish = () => {
@@ -2498,7 +2500,7 @@ export default function Page() {
                 )}
               </section>
             )}
-            <div className="scoring-with-notes">
+            <div className={`scoring-with-notes${teamTechnical ? " team-scoring-with-notes" : ""}`}>
             <div className="scoring-main-area">
             {teamTechnical ? (
               <TeamTechnical key={`${current?.id}:${viewingJudgeId}:${displayed?.version ?? 0}`} submission={displayed} editable={canScore} revealPoints={canViewPoints}
@@ -2540,7 +2542,7 @@ export default function Page() {
                             {String(i + 1).padStart(2, "0")}
                           </span>
                           <div>
-                            <b>{event.trick}</b>
+                            <b>{technicalEventLabel(event.trick)}</b>
                             {!deductions.includes(event.trick) && (
                               <span>
                                 L{formatTechnicalLevel(event.level)}
@@ -2594,6 +2596,10 @@ export default function Page() {
                     <span>Technical Total</span>
                     <b>{canViewPoints && displayed?.total !== undefined ? fmt(displayed.total) : "***"}</b>
                   </div>
+                  <label className="sequence-persistence checkbox">
+                    <input type="checkbox" role="switch" checked={persistentTrickInput} onChange={(event) => setPersistentTrickInput(event.target.checked)} />
+                    Persistent trick input
+                  </label>
                 </aside>
                   <div className="scoring-controls">
                   {submissionSubmitted && !practiceScoring ? (
@@ -2759,7 +2765,7 @@ export default function Page() {
                           onClick={() => setTrick(d)}
                         >
                           <span className="control-selection">
-                            <span>{d}</span>
+                            <span>{technicalEventLabel(d)}</span>
                             {canViewPoints && state.scoringRules && (
                               <small className="control-point-value">{fmt(state.scoringRules.deductions[d])}</small>
                             )}
@@ -2775,7 +2781,7 @@ export default function Page() {
                         {editing ? "EDITING EVENT" : "CURRENT SELECTION"}
                       </span>
                       <b>
-                        {trick || "Choose a trick or deduction"}
+                        {technicalEventLabel(trick) || "Choose a trick or deduction"}
                         {trick && !deductions.includes(trick) && (
                           <small>
                             {" "}
@@ -2788,7 +2794,7 @@ export default function Page() {
                         )}
                       </b>
                     </div>
-                    <button className="clear-button" disabled={!canScore} onClick={clear}>
+                    <button className="clear-button" disabled={!canScore} onClick={() => clear()}>
                       Clear <kbd>esc</kbd>
                     </button>
                     <button

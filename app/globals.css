@@ -611,12 +611,28 @@ kbd {
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 .sequence-footer b {
   margin-left: auto;
-  letter-spacing: 3px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 0;
   color: var(--text);
+}
+.sequence-persistence {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+.sequence-persistence input {
+  flex: none;
+  margin: 0;
 }
 .scoring-controls {
   display: flex;
@@ -2991,6 +3007,17 @@ select {
 .team-score-details { display: grid; gap: 8px; overflow-wrap: anywhere; }
 .team-score-details p { margin: 0; }
 .team-notes { white-space: pre-wrap; }
+.team-scoring-with-notes .team-technical-fields { padding: 16px; gap: 12px; }
+.team-scoring-with-notes .team-score-range { gap: 12px; }
+.team-scoring-with-notes .team-score-range input { width: 100%; max-width: 112px; min-width: 0; }
+.team-scoring-with-notes .judge-notes-body textarea { min-height: 340px; max-height: none; }
+.team-scoring-with-notes .judge-notes-body > button { justify-self: start; }
+.team-scoring-explanation { border-top: 1px solid var(--border); padding: 16px; font-size: 12px; line-height: 1.6; }
+.team-scoring-explanation h4 { font-size: 14px; margin: 0 0 10px; }
+.team-scoring-explanation ol { padding-inline-start: 18px; margin: 0 0 12px; }
+.team-scoring-explanation li + li { margin-top: 6px; }
+.team-scoring-example { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); margin-bottom: 10px; }
+.team-scoring-example p { margin: 4px 0 0; }
 .scoring-with-notes { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(0, 1fr); }
 .scoring-main-area { min-width: 0; }
 .judge-notes-panel { min-width: 0; }
@@ -3002,7 +3029,7 @@ select {
 .judge-note-review p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
 @media (min-width: 1024px) {
   .scoring-with-notes { grid-template-columns: minmax(0, 1fr) minmax(210px, 260px); }
-  .scoring-with-notes .technical-layout { grid-template-columns: minmax(280px, 30%) minmax(0, 1fr); gap: 12px; }
+  .scoring-with-notes .technical-layout { grid-template-columns: clamp(240px, 23%, 300px) minmax(0, 1fr); gap: 12px; }
   .scoring-with-notes .performance-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 1024px) and (max-width: 1249px) {
@@ -3018,4 +3045,10 @@ select {
 @media (min-width: 1024px) and (max-width: 1450px) {
   .scoring-with-notes:has(.technical-layout) { grid-template-columns: minmax(0, 1fr); }
   .scoring-with-notes .technical-layout { display: grid; }
+}
+@media (min-width: 1024px) {
+  .scoring-with-notes.team-scoring-with-notes { grid-template-columns: minmax(0, 1fr) minmax(290px, 34%); }
+  .team-scoring-with-notes .scoring-main-area { grid-column: 2; grid-row: 1; }
+  .team-scoring-with-notes .judge-notes-panel { grid-column: 1; grid-row: 1; position: static; }
+  .team-scoring-with-notes .judge-notes-body textarea { min-height: 420px; }
 }

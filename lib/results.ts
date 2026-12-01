@@ -1,4 +1,4 @@
-import { categories, deductions, type Competitor, type Event, type Ranking, type Submission, type JudgeNote } from "./model";
+import { categories, deductions, technicalEventLabel, type Competitor, type Event, type Ranking, type Submission, type JudgeNote } from "./model";
 import { formatTechnicalLevel } from "./technical-controls";
 
 export type ScoringType = "technical" | "performance";
@@ -181,7 +181,7 @@ export function scoreDetailsForCompetitor(
 }
 
 export function compactTechnicalNotation(event: Event) {
-  if (deductions.includes(event.trick)) return `Deduction · ${event.trick}`;
+  if (deductions.includes(event.trick)) return `Deduction · ${technicalEventLabel(event.trick)}`;
   const [category, dimension] = event.trick.split(" ");
   return `${dimension ?? event.trick}${category ?? ""}L${formatTechnicalLevel(event.level)}${event.execution ?? "E0"}`;
 }
@@ -254,7 +254,7 @@ export function scoreDetailsExportContent(
           const isDeduction = deductions.includes(event.trick);
           const [trickType, difficulty] = event.trick.split(" ");
           const label = isDeduction
-            ? event.trick
+            ? technicalEventLabel(event.trick)
             : `${trickType}${difficulty ?? ""}L${formatTechnicalLevel(event.level)}${event.execution ?? "E0"}` +
               `${event.features.length ? ` [${event.features.join(" + ")}]` : ""}`;
           lines.push(format === "txt"

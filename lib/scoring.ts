@@ -19,7 +19,10 @@ export function total(s: Submission, rules: ScoringRules) {
 }
 export function teamTechnicalTotal(score: TeamScore | LegacyTeamScore, rules: ScoringRules) {
   if (typeof score.execution === "number") {
-    return score.difficulty * (score.execution / TEAM_SCORE_MAXIMUM);
+    if (score.difficulty === score.execution) return score.difficulty;
+    const difficulty = score.difficulty / TEAM_SCORE_MAXIMUM;
+    const execution = score.execution / TEAM_SCORE_MAXIMUM;
+    return TEAM_SCORE_MAXIMUM * difficulty ** 0.4 * execution ** 0.6;
   }
   // Historical practice scores from the old form retain their calculation.
   const legacy = score as LegacyTeamScore;
