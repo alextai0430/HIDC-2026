@@ -344,7 +344,7 @@ export default function Page() {
   const [handbookError, setHandbookError] = useState("");
   const [handbookEmbedError, setHandbookEmbedError] = useState(false);
   const [handbookRefresh, setHandbookRefresh] = useState(0);
-  const [practiceResponse, setPracticeData] = useState<(Pick<Snapshot, "competitors" | "submissions" | "assignments" | "rankings" | "pointAccess" | "scoringRules"> & { viewerId: string; practice: boolean; revision: string; feedback: { id: string; user_id: string; note: string; division?: string; competitor_id?: string }[] }) | null>(null);
+  const [practiceResponse, setPracticeData] = useState<(Pick<Snapshot, "competitors" | "submissions" | "assignments" | "rankings" | "pointAccess" | "scoringRules"> & { practiceTotals: { competitor_id: string; slot: number; scoring_type?: string; total: number }[]; practiceResults: { competitor_id: string; rank: number | null; final: number | null }[]; viewerId: string; practice: boolean; revision: string; feedback: { id: string; user_id: string; note: string; division?: string; competitor_id?: string }[] }) | null>(null);
   const [practiceView, setPracticeView] = useState<"Rankings" | "Score Details">("Rankings");
   const [practiceDivisionSelection, setPracticeDivisionSelection] = useState("");
   const [practiceSaving, setPracticeSaving] = useState(false);
@@ -2524,7 +2524,9 @@ export default function Page() {
                         </span>
                       </div>
                     ) : (
-                      displayed.events.map((event, i) => (
+                      displayed.events.slice().reverse().map((event, offset) => {
+                        const i = displayed.events.length - 1 - offset;
+                        return (
                         <div
                           key={event.id}
                           data-category={
@@ -2584,7 +2586,7 @@ export default function Page() {
                             <X size={14} />
                           </button>
                         </div>
-                      ))
+                      ); })
                     )}
                   </div>
                   <div className="sequence-footer">
@@ -2611,6 +2613,7 @@ export default function Page() {
                       </h3>
                       <span className="muted">Type × diabolo count</span>
                     </div>
+                    {canScore && !trick && <p className="selection-cue" role="status"><strong>No trick selected.</strong> Choose a trick or major deduction to record an event.</p>}
                     <div className="trick-grid">
                       <div className="grid-label" />
                       {["1D", "2D", "3D", "4D", "VD"].map((d) => (
@@ -2941,7 +2944,7 @@ export default function Page() {
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               >
-                <option>All Divisions</option>
+                <option value="All divisions">All Divisions</option>
                 {allDivisions.map((d) => (
                   <option key={d}>{d}</option>
                 ))}
@@ -2956,6 +2959,7 @@ export default function Page() {
                     <th>Division</th>
                     <th>Routine</th>
                     <th>Your Submission</th>
+                    {(resultsAuthorized || practiceScoring) && <th>{practiceScoring ? "Practice scores" : "Submission totals"}</th>}
                     <th />
                   </tr>
                 </thead>
@@ -2972,6 +2976,10 @@ export default function Page() {
                         (s) =>
                           s.competitor_id === c.id && s.user_id === profile?.id,
                       );
+                      const totals = practiceScoring && !resultsAuthorized
+                        ? practiceData?.practiceTotals?.filter(row => row.competitor_id === c.id) ?? []
+                        : state.submissions.filter(row => row.competitor_id === c.id);
+                      const result = practiceScoring ? practiceData?.practiceResults?.find(row => row.competitor_id === c.id) : undefined;
                       return (
                         <tr key={c.id}>
                           <td className="mono">
@@ -2996,6 +3004,13 @@ export default function Page() {
                                 ? "In progress"
                                 : "Not started"}
                           </td>
+                          {(resultsAuthorized || practiceScoring) && <td>
+                            {totals.sort((a, b) => a.slot - b.slot).map(row => <div key={row.slot}>
+                              Judge {row.slot} · {row.scoring_type === "performance" ? "Performance" : "Technical"} · {((practiceScoring && !resultsAuthorized) || canViewPoints) && row.total != null ? fmt(row.total) : "***"}
+                            </div>)}
+                            {!totals.length && "—"}
+                            {result?.final != null && <strong>Rank {result.rank} · Final {fmt(result.final)}</strong>}
+                          </td>}
                           <td>
                             {server ? (
                               <div className="row-actions">

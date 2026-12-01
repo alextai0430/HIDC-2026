@@ -173,7 +173,7 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
     competition_mode: [{ practice: true, revision: crypto.randomUUID() }],
     division_judges: [assignment],
     competitors: [competitor, unrelated],
-    practice_submissions: [],
+    practice_submissions: [competitor, unrelated].map(c => ({ competitor_id: c.id, slot: 2, user_id: other.id, scoring_type: "performance", performance: [1,2,3,4,5,1], events: [], finished: true })),
     practice_feedback: [note, { ...note, user_id: other.id, note: "Other private note" }],
     scoring_configuration: [{ config_id: "global", revision: 1, data_revision: 1, rules: DEFAULT_SCORING_RULES }],
   };
@@ -181,6 +181,7 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
     let rows = [...tables[table]];
     const builder = {
       select: () => builder, order: () => builder,
+      in: (key: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[key])); return builder; },
       eq: (key: string, value: unknown) => { rows = rows.filter(row => row[key] === value); return builder; },
       single: async () => ({ data: rows[0], error: null }),
       maybeSingle: async () => ({ data: rows[0], error: null }),
@@ -193,6 +194,8 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
   const body = await response.json();
   assert.deepEqual(body.competitors, [{ ...competitor, status: "upcoming", dq: false }]);
   assert.deepEqual(body.feedback, [note]);
+  assert.deepEqual(body.submissions, []);
+  assert.deepEqual(body.practiceTotals, [{ competitor_id: competitor.id, slot: 2, scoring_type: "performance", total: 16 }]);
   assert.equal(body.pointAccess, false);
   assert.equal(body.rankings.length, 0);
   assert.equal(body.scoringRules, undefined);

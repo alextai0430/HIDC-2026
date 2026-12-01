@@ -3002,7 +3002,7 @@ select {
 .judge-note-review p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
 @media (min-width: 1024px) {
   .scoring-with-notes { grid-template-columns: minmax(0, 1fr) minmax(210px, 260px); }
-  .scoring-with-notes .technical-layout { grid-template-columns: minmax(140px, 190px) minmax(0, 1fr); gap: 12px; }
+  .scoring-with-notes .technical-layout { grid-template-columns: minmax(280px, 30%) minmax(0, 1fr); gap: 12px; }
   .scoring-with-notes .performance-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (min-width: 1024px) and (max-width: 1249px) {
@@ -3012,4 +3012,10 @@ select {
 @media (max-width: 1023px) {
   .scoring-with-notes .judge-notes-panel { grid-row: 1; }
   .scoring-with-notes .judge-notes-body textarea { max-height: 150px; }
+}
+
+.selection-cue { margin: 12px; padding: 10px 14px; color: var(--text); background: var(--panel2); border-inline-start: 4px solid currentColor; }
+@media (min-width: 1024px) and (max-width: 1450px) {
+  .scoring-with-notes:has(.technical-layout) { grid-template-columns: minmax(0, 1fr); }
+  .scoring-with-notes .technical-layout { display: grid; }
 }

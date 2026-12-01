@@ -4,7 +4,7 @@ import { canViewOrganizerResults } from "@/lib/access";
 import { requestHasPointAccess } from "@/lib/admin-unlock";
 import { loadScoringConfiguration } from "@/lib/scoring-config";
 import { stateSubmissionForProfile } from "@/lib/scoped";
-import { rankGlobal } from "@/lib/scoring";
+import { rankGlobal, total } from "@/lib/scoring";
 import type { Competitor, Submission, Snapshot } from "@/lib/model";
 
 export const dynamic = "force-dynamic";
@@ -24,14 +24,20 @@ export async function GET(req: Request) {
     const competitors = (competitorResult.data as Competitor[]).filter(c => review || ownAssignments.some(a => a.division === c.division)).map(c => ({ ...c, dq: false, status: "upcoming" as const }));
     let scores = client.from("practice_submissions").select("*");
     let feedback = client.from("practice_feedback").select("*").order("created_at", { ascending: false });
-    if (!review) { scores = scores.eq("user_id", profile.id); feedback = feedback.eq("user_id", profile.id); }
+    const peerReview = !review && mode.data.practice && competitors.length > 0;
+    if (!review) {
+      scores = peerReview ? scores.in("competitor_id", competitors.map(c => c.id)) : scores.eq("user_id", profile.id);
+      feedback = feedback.eq("user_id", profile.id);
+    }
     const [saved, notes, config] = await Promise.all([scores, feedback, loadScoringConfiguration(client)]);
     if (saved.error) throw saved.error;
     if (notes.error) throw notes.error;
     const submissions = (saved.data as Submission[]).filter(s => competitors.some(c => c.id === s.competitor_id));
     return Response.json({
       ...mode.data, viewerId: profile.id, competitors: review || mode.data.practice ? competitors : competitors.filter(c => submissions.some(s => s.competitor_id === c.id)), assignments: review ? assignments : ownAssignments,
-      submissions: submissions.map(s => stateSubmissionForProfile(profile, s, points, config.rules)),
+      practiceTotals: peerReview ? submissions.map(s => ({ competitor_id: s.competitor_id, slot: s.slot, scoring_type: s.scoring_type, total: total(s, config.rules) })) : [],
+      practiceResults: peerReview ? rankGlobal(competitors, submissions, config.rules, assignments).map(r => ({ competitor_id: r.competitor.id, rank: r.rank, final: r.final })) : [],
+      submissions: submissions.filter(s => review || s.user_id === profile.id).map(s => stateSubmissionForProfile(profile, s, points, config.rules)),
       rankings: review && points ? rankGlobal(competitors, submissions, config.rules, assignments) : [],
       feedback: notes.data, pointAccess: points,
       ...(points ? { scoringRules: config.rules } : {}),
