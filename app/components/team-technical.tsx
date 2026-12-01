@@ -1,13 +1,15 @@
 "use client";
 import { useState } from "react";
-import { TEAM_SCORE_MAXIMUM, type Submission, type TeamScore } from "@/lib/model";
+import { TEAM_SCORE_MAXIMUM, type ScoringRules, type Submission, type TeamScore } from "@/lib/model";
+import { teamTechnicalTotal } from "@/lib/scoring";
 import { teamScoreSchema } from "@/lib/team-score";
 
 const blank = { difficulty: "", execution: "" };
 const fmt = (value?: number | null) => value == null ? "—" : Number(value.toFixed(3));
 
-export default function TeamTechnical({ submission, editable, revealPoints, onSave, onSubmit }: {
+export default function TeamTechnical({ submission, editable, revealPoints, scoringRules, onSave, onSubmit }: {
   submission?: Submission; editable: boolean; revealPoints: boolean;
+  scoringRules?: ScoringRules;
   onSave: (score: TeamScore) => void; onSubmit: () => void;
 }) {
   const saved = submission?.team_score;
@@ -26,6 +28,7 @@ export default function TeamTechnical({ submission, editable, revealPoints, onSa
         <label>Difficulty / 50<input type="number" min="0" max={TEAM_SCORE_MAXIMUM} step="any" value={draft.difficulty} onChange={e => setDraft(d => ({ ...d, difficulty: e.target.value }))} required /></label>
         <label>Execution / 50<input type="number" min="0" max={TEAM_SCORE_MAXIMUM} step="any" value={draft.execution} onChange={e => setDraft(d => ({ ...d, execution: e.target.value }))} required /></label>
       </div>
+      {revealPoints && scoringRules && parsed.success && <p><strong>Technical Total: {fmt(teamTechnicalTotal(parsed.data, scoringRules))} / 50</strong></p>}
       {saved && typeof saved.execution !== "number" && <p className="muted">This is an older Team score. Enter both scores out of 50 to replace it.</p>}
       {!parsed.success && <p className="muted">Enter both scores between 0 and 50.</p>}
       <div className="team-choice-row"><button disabled={!parsed.success || !dirty} onClick={() => parsed.success && onSave(parsed.data)}>Save Team Score</button><button className="primary" disabled={dirty || !saved} onClick={onSubmit}>Submit</button></div>

@@ -19,12 +19,13 @@ export async function GET(req: Request) {
     if (assignmentsResult.error) throw assignmentsResult.error;
     const assignments = (assignmentsResult.data ?? []) as NonNullable<Snapshot["assignments"]>;
     const ownAssignments = assignments.filter(a => a.user_id === profile.id);
+    const practicePoints = mode.data.practice && (review || ownAssignments.length > 0);
     const competitorResult = await client.from("competitors").select("*").eq("archived", false).order("position");
     if (competitorResult.error) throw competitorResult.error;
     const competitors = (competitorResult.data as Competitor[]).filter(c => review || ownAssignments.some(a => a.division === c.division)).map(c => ({ ...c, dq: false, status: "upcoming" as const }));
     let scores = client.from("practice_submissions").select("*");
     let feedback = client.from("practice_feedback").select("*").order("created_at", { ascending: false });
-    const peerReview = !review && mode.data.practice && competitors.length > 0;
+    const peerReview = !review && competitors.length > 0;
     if (!review) {
       scores = peerReview ? scores.in("competitor_id", competitors.map(c => c.id)) : scores.eq("user_id", profile.id);
       feedback = feedback.eq("user_id", profile.id);
@@ -33,14 +34,24 @@ export async function GET(req: Request) {
     if (saved.error) throw saved.error;
     if (notes.error) throw notes.error;
     const submissions = (saved.data as Submission[]).filter(s => competitors.some(c => c.id === s.competitor_id));
+    const reviewAssignments = assignments.filter(a => review || ownAssignments.some(own => own.division === a.division));
+    const reviewSubmissions = submissions.map(s => {
+      const visible = stateSubmissionForProfile(profile, s, true, config.rules);
+      if (!review && s.user_id !== profile.id && visible.team_score && "notes" in visible.team_score) {
+        return { ...visible, team_score: { ...visible.team_score, notes: "" } };
+      }
+      return visible;
+    });
+    const reviewRankings = rankGlobal(competitors, submissions, config.rules, reviewAssignments);
     return Response.json({
-      ...mode.data, viewerId: profile.id, competitors: review || mode.data.practice ? competitors : competitors.filter(c => submissions.some(s => s.competitor_id === c.id)), assignments: review ? assignments : ownAssignments,
-      practiceTotals: peerReview ? submissions.map(s => ({ competitor_id: s.competitor_id, slot: s.slot, scoring_type: s.scoring_type, total: total(s, config.rules) })) : [],
-      practiceResults: peerReview ? rankGlobal(competitors, submissions, config.rules, assignments).map(r => ({ competitor_id: r.competitor.id, rank: r.rank, final: r.final })) : [],
-      submissions: submissions.filter(s => review || s.user_id === profile.id).map(s => stateSubmissionForProfile(profile, s, points, config.rules)),
+      ...mode.data, viewerId: profile.id, competitors: review || mode.data.practice ? competitors : competitors.filter(c => submissions.some(s => s.competitor_id === c.id && s.user_id === profile.id)), assignments: review ? assignments : ownAssignments,
+      practiceTotals: peerReview && mode.data.practice ? submissions.map(s => ({ competitor_id: s.competitor_id, slot: s.slot, scoring_type: s.scoring_type, total: total(s, config.rules) })) : [],
+      practiceResults: peerReview && mode.data.practice ? reviewRankings.map(r => ({ competitor_id: r.competitor.id, rank: r.rank, final: r.final })) : [],
+      review: { competitors, assignments: reviewAssignments, submissions: reviewSubmissions, rankings: reviewRankings },
+      submissions: submissions.filter(s => review || s.user_id === profile.id).map(s => stateSubmissionForProfile(profile, s, points || practicePoints, config.rules)),
       rankings: review && points ? rankGlobal(competitors, submissions, config.rules, assignments) : [],
       feedback: notes.data, pointAccess: points,
-      ...(points ? { scoringRules: config.rules } : {}),
+      ...(points || practicePoints ? { scoringRules: config.rules } : {}),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }

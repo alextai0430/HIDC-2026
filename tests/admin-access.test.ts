@@ -171,7 +171,7 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
   const note = { id: crypto.randomUUID(), user_id: judge.id, note: "Private note" };
   const tables: Record<string, any[]> = {
     competition_mode: [{ practice: true, revision: crypto.randomUUID() }],
-    division_judges: [assignment],
+    division_judges: [assignment, { ...assignment, user_id: other.id, slot: 2, scoring_type: "performance" }, { ...assignment, division: unrelated.division, user_id: other.id }],
     competitors: [competitor, unrelated],
     practice_submissions: [competitor, unrelated].map(c => ({ competitor_id: c.id, slot: 2, user_id: other.id, scoring_type: "performance", performance: [1,2,3,4,5,1], events: [], finished: true })),
     practice_feedback: [note, { ...note, user_id: other.id, note: "Other private note" }],
@@ -198,10 +198,40 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
   assert.deepEqual(body.practiceTotals, [{ competitor_id: competitor.id, slot: 2, scoring_type: "performance", total: 16 }]);
   assert.equal(body.pointAccess, false);
   assert.equal(body.rankings.length, 0);
-  assert.equal(body.scoringRules, undefined);
+  assert.deepEqual(body.scoringRules, DEFAULT_SCORING_RULES);
+  assert.deepEqual(body.review.competitors, [{ ...competitor, status: "upcoming", dq: false }]);
+  assert.equal(body.review.assignments.length, 2);
+  assert.equal(body.review.submissions.length, 1);
+  assert.equal(body.review.submissions[0].total, 16);
+  assert.deepEqual(body.review.submissions[0].performance, [1, 2, 3, 4, 5, 1]);
+  assert.equal(body.review.rankings.length, 1);
+  assert.equal(body.review.rankings[0].competitor.id, competitor.id);
   tables.competition_mode[0].practice = false;
   const off = await route("practice", judge, client).GET(new Request("http://localhost/api/practice"));
-  assert.deepEqual((await off.json()).competitors, []);
+  const offBody = await off.json();
+  assert.deepEqual(offBody.competitors, []);
+  assert.deepEqual(offBody.submissions, []);
+  assert.equal(offBody.scoringRules, undefined);
+  assert.deepEqual(offBody.review, body.review);
+  const unassigned = await route("practice", { ...judge, id: crypto.randomUUID() }, client).GET(new Request("http://localhost/api/practice"));
+  assert.deepEqual((await unassigned.json()).review, { competitors: [], assignments: [], submissions: [], rankings: [] });
+  const adminReview = await route("practice", alex, client).GET(new Request("http://localhost/api/practice"));
+  const adminBody = await adminReview.json();
+  assert.equal(adminBody.pointAccess, false);
+  assert.equal(adminBody.review.submissions.length, 2);
+  tables.practice_submissions.push({ competitor_id: competitor.id, slot: 1, user_id: judge.id, scoring_type: "technical", performance: [], events: [{ id: "trick", trick: "T 2D", level: 1, features: [], execution: "E0", at: "" }], finished: true });
+  tables.competition_mode[0].practice = true;
+  const active = await route("practice", judge, client).GET(new Request("http://localhost/api/practice"));
+  const activeBody = await active.json();
+  assert.equal(activeBody.submissions[0].events[0].value, DEFAULT_SCORING_RULES.bases.T["2D"]);
+  assert.equal(activeBody.submissions[0].total, DEFAULT_SCORING_RULES.bases.T["2D"]);
+  const noAssignment = await route("practice", { ...judge, id: crypto.randomUUID() }, client).GET(new Request("http://localhost/api/practice"));
+  assert.equal((await noAssignment.json()).scoringRules, undefined);
+  tables.competition_mode[0].practice = false;
+  const inactive = await route("practice", judge, client).GET(new Request("http://localhost/api/practice"));
+  const inactiveBody = await inactive.json();
+  assert.equal(inactiveBody.submissions[0].events[0].value, undefined);
+  assert.equal(inactiveBody.submissions[0].total, undefined);
 });
 
 test("organizer accounts manage the event while division assignments grant scoring", async () => {
