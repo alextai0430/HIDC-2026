@@ -119,9 +119,12 @@ test("handbook API exposes only the current role's live reference links", async 
   const technical = await get({ ...judges[0], role: "technical_judge" });
   assert.equal(technical.status, 200);
   const technicalRows = (await technical.json()).handbooks;
-  assert.equal(technicalRows.length, 1);
+  assert.equal(technicalRows.length, 2);
   assert.equal(technicalRows[0].key, "technical");
   assert.match(technicalRows[0].embedUrl, /#gid=0$/);
+  assert.equal(technicalRows[1].key, "technical-card");
+  assert.match(technicalRows[1].html, /HIDC 2026 tech judge card/);
+  assert.match(technicalRows[1].html, /Double Butterfly Gen/);
   assert.doesNotMatch(JSON.stringify(technicalRows), /1Fc4-lCVd/);
 
   const performance = await get({ ...judges[2], role: "performance_judge" });
@@ -130,11 +133,12 @@ test("handbook API exposes only the current role's live reference links", async 
   assert.equal(performanceRows.length, 1);
   assert.equal(performanceRows[0].key, "performance");
   assert.doesNotMatch(JSON.stringify(performanceRows), /1j2lmUFI/);
+  assert.doesNotMatch(JSON.stringify(performanceRows), /technical-card|RwJK5mWJxSKjq3FrPZCvmX/);
 
   for (const profile of [alex, organizer]) {
     const response = await get(profile);
     assert.equal(response.status, 200);
-    assert.deepEqual((await response.json()).handbooks.map((item: { key: string }) => item.key), ["technical", "performance"]);
+    assert.deepEqual((await response.json()).handbooks.map((item: { key: string }) => item.key), ["technical", "technical-card", "performance"]);
   }
 
   const inactive = await get({ ...judges[0], active: false });

@@ -157,7 +157,8 @@ type HandbookSource = {
   key: HandbookKey;
   title: string;
   directUrl: string;
-  embedUrl: string;
+  embedUrl?: string;
+  html?: string;
 };
 
 function createAccountForm(): AccountFormState {
@@ -2356,7 +2357,7 @@ export default function Page() {
               <h2><BookOpen size={19} /> Judge Handbook</h2>
               {activeHandbook && (
                 <a className="handbook-open-link" href={activeHandbook.directUrl} target="_blank" rel="noopener noreferrer">
-                  Open in Google Sheets <ArrowRight size={15} />
+                  {activeHandbook.key === "technical-card" ? "Open original card" : "Open in Google Sheets"} <ArrowRight size={15} />
                 </a>
               )}
             </div>
@@ -2389,15 +2390,17 @@ export default function Page() {
               <>
                 {handbookEmbedError && (
                   <div className="handbook-message error" role="alert">
-                    The embedded handbook could not load. Use “Open in Google Sheets” to view it.
+                    The embedded handbook could not load. Use the link above to view it.
                   </div>
                 )}
-                <p className="handbook-access-note">View only. If Google asks you to sign in or request access, open the sheet link above.</p>
+                {activeHandbook.key === "technical-card" ? <p className="handbook-access-note">Interactive reference. Expanding tricks shows example points only.</p> : <p className="handbook-access-note">View only. If Google asks you to sign in or request access, open the sheet link above.</p>}
                 <iframe
                   key={activeHandbook.key}
                   className="handbook-frame"
                   title={activeHandbook.title}
                   src={activeHandbook.embedUrl}
+                  srcDoc={activeHandbook.html?.replace('<html lang="en">', `<html lang="en" data-theme="${theme === "dark" ? "dark" : "light"}">`)}
+                  sandbox={activeHandbook.key === "technical-card" ? "allow-scripts" : undefined}
                   loading="lazy"
                   referrerPolicy="strict-origin-when-cross-origin"
                   onError={() => setHandbookEmbedError(true)}

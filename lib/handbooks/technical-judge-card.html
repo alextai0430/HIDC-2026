@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HIDC Tech Judge Card</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&amp;family=Barlow:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111214);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#646464,#9d9d9d);--line:light-dark(#e6e6e2,#2a2b2e);--sf:light-dark(#f4f4f1,#1a1b1e);--red:light-dark(#d02a21,#ff6155)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:120px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1100px;margin:0 auto;padding-inline:max(16px,4vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{padding-block:22px 10px}
+h1{font:700 clamp(30px,5vw,40px)/1.05 "Barlow Condensed",system-ui,sans-serif;letter-spacing:-.01em;margin:0}
+.sub{color:var(--mut);font-size:15px;margin:6px 0 0}
+.sub b{color:var(--ink);font-weight:600}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding-block:10px}
+.tabs{display:flex;gap:3px;background:var(--sf);border-radius:11px;padding:3px}
+.tabs button{font:700 19px/1 "Barlow Condensed",system-ui,sans-serif;min-width:54px;height:44px;border:0;border-radius:8px;background:none;color:var(--mut);cursor:pointer}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.tabs button:focus-visible,#q:focus-visible,summary:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+#q{flex:1 1 200px;height:44px;font:16px Barlow,system-ui,sans-serif;padding:0 12px;border:1px solid var(--line);border-radius:11px;background:var(--bg);color:var(--ink)}
+.srt{height:44px;padding:0 12px;font:600 15px Barlow,system-ui,sans-serif;border:1px solid var(--line);border-radius:11px;background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}
+.srt:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+@media(min-width:900px){#tR{display:none}}
+main{display:grid;gap:28px;padding-block:16px 40px}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) 330px;align-items:start}aside{position:sticky;top:84px}}
+@media(max-width:899px){body[data-tab=R] #list{display:none}body:not([data-tab=R]) aside{display:none}}
+.row,summary{display:grid;grid-template-columns:minmax(0,1fr) 96px 3.2em;gap:12px;align-items:center}
+@media(max-width:420px){.row,summary{grid-template-columns:minmax(0,1fr) 64px 3em;gap:8px}}
+.colh{font-size:13px;color:var(--mut);padding:0 2px 6px}
+.colh span:last-child{text-align:right}
+.trk{position:relative;height:6px;border-radius:3px;background:var(--line)}
+.trk::before{content:"";position:absolute;inset:-3px 0;background:repeating-linear-gradient(90deg,var(--mut) 0 1px,transparent 1px 12.5%);opacity:.35}
+.trk s{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--red);opacity:.3}
+.trk i{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;background:var(--red);border:2px solid var(--bg);transform:translate(-50%,-50%)}
+.scale{display:flex;justify-content:space-between;font-size:11px}
+.grp{margin-bottom:20px}
+.gh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:2px solid var(--ink);padding-bottom:3px}
+.gh b{font:700 22px/1.1 "Barlow Condensed",system-ui,sans-serif}
+.gh span{font-size:13px;color:var(--mut);white-space:nowrap}
+details{border-bottom:1px solid var(--line)}
+summary{list-style:none;padding:9px 2px;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+summary:hover,details[open] summary{background:var(--sf)}
+.n{font-weight:500}
+.tag{font:600 12px/1 Barlow,system-ui,sans-serif;border:1px solid var(--red);color:var(--red);border-radius:4px;padding:2px 4px;margin-left:6px;vertical-align:2px;white-space:nowrap}
+.l{font:700 24px/1 "Barlow Condensed",system-ui,sans-serif;color:var(--red);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.l small{font-size:14px;color:var(--mut);margin-right:1px}
+.l.none{color:var(--mut)}
+.ex{display:flex;flex-wrap:wrap;gap:4px 16px;padding:6px 2px 12px;font-size:14px;color:var(--mut);background:var(--sf)}
+.ex b{color:var(--ink);font-variant-numeric:tabular-nums}
+.empty{color:var(--mut);padding:24px 0}
+aside{background:var(--sf);border-radius:12px;padding:18px}
+aside h2{font:700 21px/1.1 "Barlow Condensed",system-ui,sans-serif;margin:18px 0 6px}
+aside h2:first-child{margin-top:0}
+aside table{width:100%;border-collapse:collapse;font-size:15px}
+aside td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:baseline}
+aside td:first-child{font-weight:600;width:3.4em;white-space:nowrap}
+aside td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+aside .neg td:last-child{color:var(--red)}
+aside ul{margin:0;padding-left:18px;font-size:15px}
+aside li{margin:4px 0}
+.note{font-size:13px;color:var(--mut);margin:6px 0 0}
+.foot{font-size:13px;color:var(--mut);margin-top:18px}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1>HIDC 2026 tech judge card</h1>
+  <p class="sub"><b>Big red number = level slider.</b> Red tag = feature toggle. Tap a trick for points and E0 to E-4.</p>
+</header>
+<div class="bar"><div class="wrap">
+  <div class="tabs" role="group" aria-label="Dimension">
+    <button id="t1D" data-t="1D" aria-pressed="true">1D</button>
+    <button id="t2D" data-t="2D" aria-pressed="false">2D</button>
+    <button id="t3D" data-t="3D" aria-pressed="false">3D</button>
+    <button id="tVD" data-t="VD" aria-pressed="false">VD</button>
+    <button id="tR" data-t="R" aria-pressed="false">Rules</button>
+  </div>
+  <input id="q" type="search" placeholder="Search all tricks" autocomplete="off" aria-label="Search all tricks">
+  <button id="srt" class="srt" type="button" aria-label="Change sort order">Sort: A–Z</button>
+</div></div>
+<main class="wrap">
+<section id="list" aria-label="Tricks"></section>
+<aside>
+  <h2>Features</h2>
+  <table>
+    <tr><td>360</td><td>T1 turn</td><td>×1.7</td></tr>
+    <tr><td>A</td><td>Jumprope, cartwheel, jump-over, roll</td><td>×1.7</td></tr>
+  </table>
+  <h2>Execution</h2>
+  <table>
+    <tr><td>E0</td><td>Clean</td><td>×1.0</td></tr>
+    <tr><td>E-1</td><td>Tilt</td><td>×0.9</td></tr>
+    <tr><td>E-2</td><td>Big tilt</td><td>×0.8</td></tr>
+    <tr><td>E-3</td><td>Wrong loop</td><td>×0.7</td></tr>
+    <tr><td>E-4</td><td>Floor touch, recovered</td><td>×0.6</td></tr>
+  </table>
+  <p class="note">One per trick. Judge it at the end of the combo.</p>
+  <h2>Deductions (flat)</h2>
+  <table class="neg">
+    <tr><td></td><td>Drop</td><td>−0.3</td></tr>
+    <tr><td></td><td>Tangle</td><td>−0.5</td></tr>
+    <tr><td></td><td>Time violation</td><td>−2</td></tr>
+    <tr><td></td><td>Other rule violation</td><td>−2</td></tr>
+  </table>
+  <h2>Don’t score</h2>
+  <ul>
+    <li>Speed-ups (up-down, side-side)</li>
+    <li>Looping / unlooping</li>
+    <li>Corrective suns</li>
+    <li>Duplicates</li>
+  </ul>
+  <h2>Combo rules</h2>
+  <ul>
+    <li>Each trick once per combo; a better repeat voids the weaker one</li>
+    <li>Combo over L10: split into two entries</li>
+    <li>Mixed-style combo: score each style separately</li>
+    <li>Distinct variations count separately (single vs double swing gen)</li>
+  </ul>
+  <p class="foot">From the HIDC 2026 Technical Judge Handbook. Verify against the event config before judging.</p>
+</aside>
+</main>
+<script>
+{
+const F={T1:['360',1.7],A:['A',1.7]};
+const CN={'#':'Shuffle',T:'Toss',O:'Around',F:'FTS',S:'Sun',W:'Whip',R:'Release / Gen'};
+const D={
+'1D':[
+ ['T',.1,[['Toss',1],['Toss 360',1,'T1'],['Toss Jumprope',1,'A'],['Toss Cartwheel',1,'A'],['Toss & Toss Stick',3],['Toss to Golden Finger',2],['Toss to Behind the Back',2.5],['Toss to Chicken on the Stick',2],['Toss to Butterfly Stick',5]]],
+ ['O',.2,[['Around the Leg',1],['Around the Leg Variations',1],['Around the Leg 360',1,'T1'],['Around the Arm',1],['Behind the Back',2],['Around Neck',2],['Backpack',2],['Arm Hooker',2]]],
+ ['S',.1,[['Outer',1],['Inner',1],['Fig 8',2],['Swing & Jump Over Yo-Yo',2,'A'],['Behind Back',2.5],['Half-String',1.5],['Boat',1.5],['Fancy Speed-Up Variation',2]]],
+ ['W',.2,[['Reg',1],['Under Leg',3],['Slash',2],['Ice Spice',3],['Behind the Back',2],['LCH',5],['Whip to Duicide',2]]],
+ ['R',.5,[['Mini Gen',1],['Zhuan Zhuan',1],['Around the World',.5],['Infinite Suicide',1],['Stick Release Loop',.5],['Handroll 1',2],['Handroll 2',3.5],['CK Fly',7],['Double CK Fly',3],['xFly',7],['Open Hand Roll',3.5],['Reps',1.5],['Finger Handroll',4.5],['Infinite to Infinite',1],['Body Hits - Regular',1],['Body Hits - Forte',4],['Body Hits - Sun',.5],['Most Basic 1D Stick Release',3],['Jackhammer',3.5],['Bomb',5],['Double Bomb',7],['Yusung Combo',3],['Duicide',.5],['Mini Gen Start',1.5],['Infinite Butterfly',4],['Butterfly Gen',5],['Double Butterfly Gen',5.5]]]
+],
+'2D':[
+ ['#',.7,[['Shuffle',1],['Reverse Shuffle',1],['1 Hand Shuffle',.5]]],
+ ['T',.9,[['Base 2D High',1],['2D High Variation',.5],['Columns',1.5],['Column Variation',.5],['2D High 360',1.5,'T1'],['2D High Jumprope',.5,'A'],['4_0_2',1],['Rocket Start',.5]]],
+ ['O',.7,[['2D Around the Leg',1],['2D Around the Arm',2],['2D Around the Back',3]]],
+ ['F',1.5,[['2D FTS',1],['2D FTS Jumprope',1],['2D FTS with Suns',.5],['Kosho Irie Stick Release FTS',2],['4_0 Double Pop FTS',1]]],
+ ['S',.6,[['2D Sun',1],['2D AC Fan',1.5],['2D C Fan / Infinite Sun',1.5],['2D Fan 360',2,'T1'],['Sprinkler',.5],['2D Stall',.5],['2D Vertax Fan',1.5],['2D Galaxy',3],['2D Vortex',.5]]],
+ ['R',1,[['2D Mini Gen',1],['Tainancide',1.5],['Tainancide Throw Up',2],['Kosho Irie Stick Release Stuck',2.5],['Vortex Stick Release',.5],['Click Click 1',2],['Click Click 2 or 3',2.5],['Sprinkler Stick Release',.5],['Half String 2D Start',.5],['Half String Sun 2D Start',1],['2D Mini Gen Start',1.5],['2D Basic Stick Release',.5]]]
+],
+'3D':[
+ ['#',6,[['Shuffle',1],['1 Hand Shuffle',.5]]],
+ ['T',4.3,[['Base 3D High',1],['Cascade',2],['42 Toss',.5],['Cannonball',1],['3D High 360',.5,'T1']]],
+ ['O',2.3,[['3D Around the Leg',1],['3D Around the Arm',2],['3D Around the Back',null]]],
+ ['F',4.3,[['3D FTS',1],['3D FTS Variations',.5],['513',.5]]],
+ ['S',2.3,[['3D Sun',1],['Elevator',1.5],['3D Continuous Sun',.5]]],
+ ['R',6,[['3D Stick Release',1]]]
+],
+'VD':[
+ ['T',.2,[['Lolli',2],['Hook',1],['Golden Finger',2],['Toss Grab',.5],['Half String Entrance',3]]],
+ ['O',.6,[['Hula',1],['Around the Back',.5],['Shoot Behind',2],['Shoot Leg',1.5],['Poop',1.5]]],
+ ['S',.2,[['Stalling',.5],['Roll',3,'A'],['Holding Half of String Vertax Suns',2],['Sailboat',1.5],['Umbrella',2],['Over/Under/Inner',1],['Half String Sun',1]]],
+ ['W',.4,[['Slashing',5],['Whip',1],['Under Leg',3],['Slingshot',2.5],['1D to Vertex Whip',.5],['Whip from Whip',1.5],['Behind the Back Whip',2]]],
+ ['R',.7,[['Base Gen',1],['Right to Left',2],['Double',1.5],['Triple',2],['Figure 8',3],['Body-Body-Flare',4],['Flare W/O Gen',1],['Around the Body/Leg Geno',1.5],['Mini Gen',1],['Mini Undersun Gen Start',.5],['Hand Roll',3],['Heli',2],['Heli Catch',5],['Bottom Heli Catch',4.5],['Heli Toss',1.5],['360 Heli Catch',5,'T1'],['Snake',5],['Gen Reject',3],['Stick Release',6],['Butterfly',2.5],['Snake Butterfly',7],['Snake Under Heli Reject',7.5],['360 Gen',2,'T1']]]
+]};
+const EX=[['E0',1],['E-1',.9],['E-2',.8],['E-3',.7],['E-4',.6]];
+const r=x=>String(+x.toFixed(3));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cmp=(a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true,sensitivity:'base'});
+const list=document.getElementById('list'),q=document.getElementById('q');
+const btns=[...document.querySelectorAll('.tabs button')];
+const wide=matchMedia('(min-width:900px)');
+let tab='1D',last='1D';
+try{tab=localStorage.getItem('hidc-tab')||'1D'}catch(e){}
+if(!D[tab]&&tab!=='R')tab='1D';
+if(tab==='R'&&wide.matches)tab='1D';
+if(D[tab])last=tab;
+const MAXL=8;
+let sortBy='level';
+try{sortBy=localStorage.getItem('hidc-sort')||'level'}catch(e){}
+const byLevel=(a,b)=>(a[1]??99)-(b[1]??99)||cmp(a,b);
+function row(t,b){
+  const n=esc(t[0]),l=t[1],f=t[2];
+  if(l==null)return `<details><summary><span class="n">${n}</span><span class="trk"></span><span class="l none">–</span></summary><div class="ex">No level set in the handbook</div></details>`;
+  const p=b*l*(f?F[f][1]:1),x=l/MAXL*100;
+  const tag=f?`<span class="tag">${F[f][0]} ×${F[f][1]}</span>`:'';
+  return `<details><summary><span class="n">${n}${tag}</span><span class="trk" aria-hidden="true"><s style="width:${x}%"></s><i style="left:${x}%"></i></span><span class="l"><small>L</small>${l}</span></summary><div class="ex"><span>Base <b>${b}</b></span><span>Pts <b>${r(p)}</b></span>${EX.map(([k,m])=>`<span>${k} <b>${r(p*m)}</b></span>`).join('')}</div></details>`;
+}
+function render(){
+  const s=q.value.trim().toLowerCase();
+  const dims=s?Object.keys(D):[last];
+  let h='';
+  for(const d of dims)for(const [c,b,ts] of D[d]){
+    const m=(s?ts.filter(t=>t[0].toLowerCase().includes(s)):ts.slice()).sort(sortBy==='level'?byLevel:cmp);
+    if(!m.length)continue;
+    h+=`<section class="grp"><div class="gh"><b>${s?d+' ':''}${CN[c]}</b><span>base ${b}</span></div>${m.map(t=>row(t,b)).join('')}</section>`;
+  }
+  list.innerHTML=h?`<div class="row colh"><span>Trick</span><span class="scale"><span>0</span><span>4</span><span>8</span></span><span>Level</span></div>`+h:`<p class="empty">No trick matches “${esc(q.value)}”.</p>`;
+}
+function setTab(t){
+  tab=t;if(D[t])last=t;
+  document.body.dataset.tab=t;
+  for(const b of btns)b.setAttribute('aria-pressed',String(b.dataset.t===t));
+  try{localStorage.setItem('hidc-tab',t)}catch(e){}
+  render();
+}
+for(const b of btns)b.addEventListener('click',()=>{q.value='';setTab(b.dataset.t);window.scrollTo({top:0})});
+const srt=document.getElementById('srt');
+const srtLabel=()=>{srt.textContent=sortBy==='level'?'Sort: level':'Sort: A–Z'};
+srtLabel();
+srt.addEventListener('click',()=>{sortBy=sortBy==='level'?'az':'level';try{localStorage.setItem('hidc-sort',sortBy)}catch(e){}srtLabel();render()});
+q.addEventListener('input',()=>{if(tab==='R'&&q.value)setTab(last);else render()});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement!==q){e.preventDefault();q.focus()}});
+wide.addEventListener('change',()=>{if(wide.matches&&tab==='R')setTab(last)});
+setTab(tab);
+}
+</script>
+</body>
+</html>
