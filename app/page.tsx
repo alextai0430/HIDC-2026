@@ -2275,48 +2275,28 @@ export default function Page() {
           </button>
         </div>
       )}
-      <main className="workspace">
+      <main className="workspace" aria-label={tab}>
         {practiceError && <p className="error" role="alert">Mode or practice sync needs attention: {practiceError}</p>}
-        <div className="page-heading">
-          <div>
-            <div className="eyebrow">
-              COMPETITION WORKSPACE <span>/</span>{" "}
-              {profile ? profileRoleLabel(profile, assignmentScoringType(currentAssignment, profile)).toUpperCase() : ""}
-            </div>
-            <h1>
-              {tab === "Technical"
-                  ? "Technical Scoring"
-                : tab === "Performance"
-                  ? "Performance Scoring"
-                  : tab}
-            </h1>
-            {scoringTab && profile && <p className="scoring-judge-identity">
+        {scoringTab && <div className="scoring-toolbar">
+            {profile && <p className="scoring-judge-identity">
               <strong>{profile.name || profile.username}</strong>
               {scoringIdentityAssignments.length ? scoringIdentityAssignments.map(assignment => (
                 <span key={`${assignment.division}:${assignment.slot}`} className="scoring-judge-number">Judge {assignment.slot}{!current ? ` · ${assignment.division}` : ""}</span>
               )) : <span className="muted">No judge assignment for this scoring view</span>}
             </p>}
-          </div>
-          <div className="heading-actions">
-            {(tab === "Technical" || tab === "Performance") && (
-              <>
-                <span className="session-tag">
-                  <Radio size={14} /> LIVE SESSION
+            <div className="heading-actions">
+              {tab === "Technical" && !teamTechnical && (
+                <button onClick={() => openSettingsSection("hotkeys")}>
+                  <Keyboard size={16} /> Hotkeys <kbd>?</kbd>
+                </button>
+              )}
+              {refreshingCompetitor && (
+                <span className="live-refreshing" role="status" aria-live="polite">
+                  <Activity size={14} /> Checking live floor…
                 </span>
-                {tab === "Technical" && !teamTechnical && (
-                  <button onClick={() => openSettingsSection("hotkeys")}>
-                    <Keyboard size={16} /> Hotkeys <kbd>?</kbd>
-                  </button>
-                )}
-                {refreshingCompetitor && (
-                  <span className="live-refreshing" role="status" aria-live="polite">
-                    <Activity size={14} /> Checking live floor…
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-        </div>
+              )}
+            </div>
+        </div>}
         {practiceScoring && (tab === "Technical" || tab === "Performance") && (
           <section className="panel practice-mode-banner">
             <div className="practice-competitor-selectors">

@@ -354,19 +354,12 @@ nav button:hover:not(:disabled) {
   margin: auto;
   padding: 29px 36px 24px;
 }
-.page-heading {
+.scoring-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 23px;
-}
-.page-heading .eyebrow {
-  font-size: 10px;
-  margin-bottom: 7px;
-}
-.page-heading p {
-  font-size: 13px;
-  margin-top: 5px;
+  gap: 10px;
+  margin-bottom: 10px;
 }
 .scoring-judge-identity {
   display: flex;
@@ -374,6 +367,8 @@ nav button:hover:not(:disabled) {
   align-items: center;
   gap: 6px 10px;
   overflow-wrap: anywhere;
+  font-size: 13px;
+  margin: 0;
 }
 .scoring-judge-number {
   padding: 3px 8px;
@@ -390,14 +385,6 @@ nav button:hover:not(:disabled) {
 }
 .heading-actions button {
   font-size: 12px;
-}
-.session-tag {
-  font-size: 10px;
-  color: var(--teal);
-  letter-spacing: 1px;
-  display: flex;
-  gap: 7px;
-  align-items: center;
 }
 kbd {
   font-size: 10px;
@@ -1721,18 +1708,9 @@ select {
   .demo-bar select {
     max-width: 140px;
   }
-  .heading-actions .session-tag {
-    display: none;
-  }
-  .page-heading h1 {
-    font-size: 25px;
-  }
-  .page-heading p {
+  .scoring-judge-identity {
     max-width: 270px;
     font-size: 12px;
-  }
-  .page-heading .eyebrow {
-    font-size: 9px;
   }
   .heading-actions button {
     font-size: 11px;
@@ -1915,12 +1893,6 @@ select {
   }
   .workspace {
     padding-top: 18px;
-  }
-  .page-heading {
-    margin-bottom: 16px;
-  }
-  .page-heading h1 {
-    font-size: 26px;
   }
   .competitor-strip {
     padding: 12px 18px;
