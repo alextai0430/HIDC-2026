@@ -63,6 +63,7 @@ import { download } from "@/lib/export";
 import TechnicalPointConfiguration from "@/app/components/technical-point-configuration";
 import TeamTechnical, { TeamScoreDetails } from "@/app/components/team-technical";
 import JudgeNotesPanel, { ReadOnlyJudgeNotes } from "@/app/components/judge-notes";
+import { PerformanceHandbookEditor, PerformanceHandbookPanel } from "@/app/components/performance-handbook";
 import type { DivisionFormat } from "@/lib/model";
 import type { JudgeNote } from "@/lib/model";
 import AppearanceSettings, { type AppearanceSaveResult } from "@/app/components/appearance-settings";
@@ -2033,6 +2034,10 @@ export default function Page() {
     ...(!demo ? ["Practice Data"] : []),
     "Admin",
   ];
+  const scoringNotes = canEditNotes && current && profile ? <JudgeNotesPanel key={`${profile.id}:${current.id}:${practiceScoring}`} userId={profile.id} competitorId={current.id} practice={practiceScoring} modeRevision={practiceData?.revision} /> :
+    <ReadOnlyJudgeNotes practice={practiceScoring}
+      note={resultsAuthorized && current ? notesForView.find(note => note.competitor_id === current.id && note.user_id === viewingJudgeId && note.scoring_type === (tab === "Performance" ? "performance" : "technical"))?.note : undefined}
+      message={!current ? "Notes will be available when a competitor is selected." : resultsAuthorized ? reviewNotesError || (notesLoaded ? "No notes recorded for this judge." : "Loading judge notes…") : "Notes are available for your assigned competitors."} />;
   return (
     <div className="app-shell" data-template={appearance.template} data-sidebar-collapsed={String(appearance.sidebarCollapsed)}>
       <header>
@@ -2499,7 +2504,7 @@ export default function Page() {
                 )}
               </section>
             )}
-            <div className={`scoring-with-notes${teamTechnical ? " team-scoring-with-notes" : ""}`}>
+            <div className={`scoring-with-notes${teamTechnical ? " team-scoring-with-notes" : tab === "Performance" ? " performance-scoring-with-notes" : ""}`}>
             <div className="scoring-main-area">
             {teamTechnical ? (
               <TeamTechnical key={`${current?.id}:${viewingJudgeId}:${displayed?.version ?? 0}`} submission={displayed} editable={canScore} revealPoints={canViewPoints} scoringRules={canViewPoints ? state.scoringRules : undefined}
@@ -2914,10 +2919,10 @@ export default function Page() {
               </div>
             )}
             </div>
-            {canEditNotes && current && profile ? <JudgeNotesPanel key={`${profile.id}:${current.id}:${practiceScoring}`} userId={profile.id} competitorId={current.id} practice={practiceScoring} modeRevision={practiceData?.revision} /> :
-              <ReadOnlyJudgeNotes practice={practiceScoring}
-                note={resultsAuthorized && current ? notesForView.find(note => note.competitor_id === current.id && note.user_id === viewingJudgeId && note.scoring_type === (tab === "Performance" ? "performance" : "technical"))?.note : undefined}
-                message={!current ? "Notes will be available when a competitor is selected." : resultsAuthorized ? reviewNotesError || (notesLoaded ? "No notes recorded for this judge." : "Loading judge notes…") : "Notes are available for your assigned competitors."} />}
+            {tab === "Performance" ? <div className="performance-scoring-sidebar">
+              {!demo && <PerformanceHandbookPanel key={profile?.id} />}
+              {scoringNotes}
+            </div> : scoringNotes}
             </div>
             <section className="up-next">
               <span className="eyebrow">UP NEXT</span>
@@ -3663,6 +3668,7 @@ export default function Page() {
                 <button className="primary">Update Shared Password <ArrowRight size={16} /></button>
               </form>
             </section>
+            {resultsAuthorized && !demo && <PerformanceHandbookEditor key={profile?.id} />}
             {canManageScoringConfig && adminUnlocked && showPoints && adminUnlockToken ? (
               <details className="technical-point-config-details">
                 <summary>Technical Point Configuration</summary>

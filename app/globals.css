@@ -3021,6 +3021,32 @@ select {
 .team-scoring-example p { margin: 4px 0 0; }
 .scoring-with-notes { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(0, 1fr); }
 .scoring-main-area { min-width: 0; }
+.performance-scoring-sidebar { display: grid; min-width: 0; gap: 16px; }
+.performance-scoring-with-notes .performance-layout { grid-template-columns: minmax(0, 1fr); }
+.performance-handbook-panel { min-width: 0; }
+.performance-handbook-content { max-height: min(68vh, 720px); overflow: auto; overscroll-behavior: contain; }
+.performance-handbook-guidance { padding: 14px 16px; display: grid; gap: 6px; background: var(--panel2); }
+.performance-handbook-guidance h4, .performance-handbook-guidance p, .performance-handbook-criterion-body p { margin: 0; }
+.performance-handbook-guidance h4:not(:first-child) { margin-top: 10px; }
+.performance-handbook-guidance p, .performance-handbook-criterion-body { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.performance-handbook-criterion { border-top: 1px solid var(--border); }
+.performance-handbook-criterion > summary { padding: 12px 16px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.performance-handbook-criterion > summary .category-index { margin-right: 5px; }
+.performance-handbook-criterion[open] > summary { background: var(--panel2); color: var(--teal); }
+.performance-handbook-criterion-body { display: grid; gap: 10px; padding: 12px 16px; }
+.performance-handbook-criterion-body ul { margin: 0; padding-left: 18px; }
+.performance-handbook-criterion-body li + li { margin-top: 4px; }
+.performance-handbook-examples h5 { margin: 0 0 5px; font-size: 12px; color: var(--muted); }
+.performance-handbook-examples > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); }
+.performance-handbook-examples b { color: var(--teal); white-space: nowrap; }
+.handbook-status { display: block; padding: 10px 16px; font-size: 12px; }
+.performance-handbook-editor-body { display: grid; gap: 12px; padding: 16px; }
+.performance-handbook-editor-body label { display: grid; gap: 6px; }
+.performance-handbook-editor-body textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; color: var(--text); background: var(--field-bg); border: 1px solid var(--field-border); border-radius: 6px; padding: 10px; }
+.performance-handbook-editor-body > button, .performance-handbook-criterion-body > button { justify-self: start; }
+.handbook-edit-note, .handbook-edit-example { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.handbook-edit-example { grid-template-columns: minmax(0, 1fr) minmax(60px, 90px) auto; }
+.handbook-edit-example input { min-width: 0; width: 100%; }
 .judge-notes-panel { min-width: 0; }
 .judge-notes-body { display: grid; gap: 10px; padding: 14px; }
 .judge-notes-body textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; color: var(--text); background: var(--field-bg); border: 1px solid var(--field-border); border-radius: 6px; padding: 10px; }
@@ -3030,6 +3056,7 @@ select {
 .judge-note-review p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
 @media (min-width: 1024px) {
   .scoring-with-notes { grid-template-columns: minmax(0, 1fr) minmax(210px, 260px); }
+  .scoring-with-notes.performance-scoring-with-notes { grid-template-columns: minmax(0, 1fr) minmax(280px, 34%); }
   .scoring-with-notes .technical-layout { grid-template-columns: clamp(240px, 23%, 300px) minmax(0, 1fr); gap: 12px; }
   .scoring-with-notes .performance-layout { grid-template-columns: minmax(0, 1fr); }
 }

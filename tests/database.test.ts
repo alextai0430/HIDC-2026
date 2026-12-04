@@ -12,6 +12,24 @@ const migration = (suffix: string) => {
   assert.equal(matches.length, 1, `Expected one migration ending in ${suffix}, found: ${matches.join(", ")}`);
   return readFileSync(join("supabase/migrations", matches[0]), "utf8");
 };
+test("Performance Handbook migration seeds the guide and restricts direct database access", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;");
+    await db.exec(migration("_performance_handbook.sql"));
+    const result = await db.query<{ content: { criteria: { name: string; examples: { points: string }[] }[] }; revision: number }>("SELECT content, revision FROM public.performance_handbook");
+    assert.equal(result.rows[0].revision, 1);
+    assert.deepEqual(result.rows[0].content.criteria.map(row => row.name), ["Control", "Style", "Space Usage", "Choreography", "Construction", "Showmanship"]);
+    assert.equal(result.rows[0].content.criteria[5].examples[0].points, "≥-1.5");
+    await db.exec("SET ROLE authenticated");
+    await assert.rejects(db.query("SELECT content FROM public.performance_handbook"), /permission denied/);
+    await assert.rejects(db.exec("UPDATE public.performance_handbook SET revision = 2"), /permission denied/);
+    await db.exec("RESET ROLE; SET ROLE service_role");
+    await db.exec("UPDATE public.performance_handbook SET revision = 2 WHERE id AND revision = 1");
+    const updated = await db.query<{ revision: number }>("SELECT revision FROM public.performance_handbook");
+    assert.equal(updated.rows[0].revision, 2);
+  } finally { await db.close(); }
+});
 test("PostgreSQL migration enforces RLS, lifecycle, deduplication, versions and attribution", async () => {
   const db = new PGlite();
   await db.exec(

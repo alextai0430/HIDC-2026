@@ -169,6 +169,45 @@ test("practice management denies judges and accepts only mode, deletion, and fee
   assert.deepEqual(calls, ["competition_mode", "practice_submissions", "practice_feedback", "competition_mode", "practice_submissions", "practice_feedback"]);
 });
 
+test("Performance Handbook is readable by Performance judges and only protected organizers publish revisions", async () => {
+  const seed = readFileSync("supabase/migrations/20261204033928_performance_handbook.sql", "utf8");
+  const initial = JSON.parse(seed.split("$handbook$")[1]);
+  let stored = { content: initial, revision: 1, updated_at: "initial" };
+  const client = { from(table: string) {
+    assert.equal(table, "performance_handbook", "handbook publishing never touches scoring tables");
+    let requestedRevision = 0;
+    let update: typeof stored | undefined;
+    const builder = {
+      select: () => builder,
+      eq: (key: string, value: unknown) => { if (key === "revision") requestedRevision = Number(value); return builder; },
+      update: (value: typeof stored) => { update = value; return builder; },
+      single: async () => ({ data: stored, error: null }),
+      maybeSingle: async () => {
+        if (stored.revision !== requestedRevision) return { data: null, error: null };
+        stored = update!;
+        return { data: stored, error: null };
+      },
+    };
+    return builder;
+  } };
+  const judge = judges[2];
+  const read = () => route("performance-handbook", judge, client).GET(new Request("http://localhost/api/performance-handbook"));
+  assert.deepEqual((await (await read()).json()).handbook.content, initial);
+  assert.equal((await route("performance-handbook", judges[0], client).GET(new Request("http://localhost/api/performance-handbook"))).status, 403);
+  const changed = { ...initial, guidance: "Updated reference guidance" };
+  const payload = { content: changed, expectedRevision: 1 };
+  assert.equal((await route("performance-handbook", judge, client).POST(request(payload))).status, 403);
+  assert.equal((await route("performance-handbook", { ...organizer, username: "otherorganizer" }, client).POST(request(payload))).status, 403);
+  assert.equal((await route("performance-handbook", alex, client).POST(request({ ...payload, content: { ...changed, criteria: [] } }))).status, 400);
+  assert.equal((await route("performance-handbook", alex, client).POST(request(payload))).status, 200);
+  assert.equal((await route("performance-handbook", organizer, client).POST(request(payload))).status, 409);
+  const secondSession = await (await read()).json();
+  assert.equal(secondSession.handbook.revision, 2);
+  assert.equal(secondSession.handbook.content.guidance, changed.guidance);
+  assert.equal((await route("performance-handbook", organizer, client).POST(request({ content: initial, expectedRevision: 2 }))).status, 200);
+  assert.deepEqual((await (await read()).json()).handbook.content, initial);
+});
+
 test("practice reads scope competitors, scores and feedback to the signed-in judge", async () => {
   const judge = judges[0], other = judges[1];
   const competitor = { id: crypto.randomUUID(), name: "Practice target", division: "Assigned", status: "locked", dq: true, archived: false, position: 1 };
