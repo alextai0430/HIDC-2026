@@ -61,7 +61,8 @@ export function formatJudgeResult(ranking: Ranking, judge: ResultsJudge) {
   if (score === null) return "—";
   const { maximum, percentage, standardization } = judgeNormalization(ranking, judge);
   const fmt = (n: number) => Number(n.toFixed(3));
-  return maximum === null ? String(fmt(score)) : `${fmt(score)} / ${fmt(maximum)}${percentage === null ? "" : ` · ${fmt(percentage * 100)}%`}${standardization ? ` · n=${standardization.count} · Mean ${fmt(standardization.mean * 100)}% · SD ${fmt(standardization.deviation * 100)} · Z ${standardization.count < 2 ? "Need 2 scores" : standardization.z == null ? "N/A (constant)" : fmt(standardization.z)} · Adjusted ${fmt(standardization.adjusted * 100)}%` : ""}`;
+  const adjusted = standardization?.adjusted ?? percentage;
+  return maximum === null ? String(fmt(score)) : `${fmt(score)} / ${fmt(maximum)}${adjusted === null ? "" : ` · Adjusted ${fmt(adjusted * 100)}%`}`;
 }
 
 function selectedScore(ranking: Ranking, view: ResultsView): number | null {

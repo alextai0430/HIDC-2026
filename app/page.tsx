@@ -3298,7 +3298,7 @@ export default function Page() {
                                 </div>
                               )}
                               {adjustment && <div className="performance-detail-grid">
-                                {[["Comparable scores", adjustment.count], ["Judge mean %", adjustment.mean * 100], ["Judge SD (percentage points)", adjustment.deviation * 100], ["Z-score", adjustment.z], ["Reference mean %", adjustment.referenceMean * 100], ["Reference SD", adjustment.referenceDeviation * 100], ["Adjusted %", adjustment.adjusted * 100]].map(([label, value]) => <div className="performance-detail-category" key={String(label)}><span>{label}</span><b>{value == null ? "N/A" : fmt(Number(value))}</b></div>)}
+                                <div className="performance-detail-category"><span>Adjusted %</span><b>{fmt(adjustment.adjusted * 100)}%</b></div>
                               </div>}
                               {practiceReview && resultsAuthorized && <button onClick={() => setModal({ title: "Delete practice score?", body: `Delete only Judge ${judge.roster_order}'s practice submission for ${detailsCompetitor.name}. Official scores are unchanged.`, danger: true, confirmLabel: "Delete practice score", action: () => void api("practice", { action: "delete", id: saved.id, confirmation: "DELETE PRACTICE" }).then(refreshPractice).catch(e => setSyncError(e.message)) })}>Delete practice score</button>}
                               {server && !practiceReview && (
