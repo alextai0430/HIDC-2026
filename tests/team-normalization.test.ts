@@ -84,3 +84,30 @@ test("Performance normalization uses the saved maximum or historical fixed rubri
   const otherRanges = submissions.map(s => s.slot === 3 ? { ...s, performance: [2,2,2,2,2,2], score_maximum: 15 } : s);
   assert.equal(rankGlobal([competitor], otherRanges, rules, assignments)[0].average, 24);
 });
+
+test("Judge Z-score normalization equalizes generous and strict judges and exports the adjustment", () => {
+  const competitors = [competitor, { ...competitor, id: "second", position: 2 }, { ...competitor, id: "pending", position: 3 }];
+  const rows = competitors.slice(0, 2).flatMap((c, i) => submissions.map(s => ({
+    ...s, competitor_id: c.id, id: `${c.id}-${s.id}`,
+    ...(s.scoring_type === "technical" ? { team_score: team(s.slot === 1 ? 40 - i * 10 : 25 - i * 5, s.slot === 1 ? 40 - i * 10 : 25 - i * 5) }
+      : { performance: Array(6).fill(s.slot === 3 ? 4 - i : 2 - i * .5) }),
+  })));
+  const result = rankGlobal(competitors, rows, rules, assignments);
+  const first = result.find(r => r.competitor.id === competitor.id)!;
+  const second = result.find(r => r.competitor.id === "second")!;
+  for (const row of [first, second]) {
+    assert.ok(Math.abs(row.technicalStandardization![0]!.adjusted - row.technicalStandardization![1]!.adjusted) < 1e-12);
+    assert.ok(Math.abs(row.performanceStandardization![0]!.adjusted - row.performanceStandardization![1]!.adjusted) < 1e-12);
+    assert.equal(row.technicalStandardization![0]!.count, 2);
+  }
+  assert.ok(first.final! > second.final!);
+  assert.equal(result.find(r => r.competitor.id === "pending")!.final, null);
+  const judges = assignments.map(a => ({ ...a, roster_order: a.slot }));
+  const exported = rankingResultsExportRows(rankDivisionView(result, competitor.division, "overall"), judges, "overall", true)[0];
+  assert.equal(exported["Technical · Judge 1 Z-score"], 1);
+  assert.equal(exported["Performance · Judge 3 Z-score"], 1);
+  assert.ok("Technical · Judge 1 adjusted %" in exported);
+  const constant = rankGlobal(competitors, rows.map(s => s.slot === 3 ? { ...s, performance: Array(6).fill(3) } : s), rules, assignments)[0];
+  assert.equal(constant.performanceStandardization![0]!.z, null);
+  assert.equal(constant.performanceStandardization![0]!.adjusted, constant.performanceStandardization![0]!.referenceMean);
+});

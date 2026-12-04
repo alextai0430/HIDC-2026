@@ -205,6 +205,15 @@ export type Snapshot = {
     expected: boolean;
   }[];
 };
+export type JudgeStandardization = {
+  count: number;
+  mean: number;
+  deviation: number;
+  z: number | null;
+  adjusted: number;
+  referenceMean: number;
+  referenceDeviation: number;
+};
 export type Ranking = {
   competitor: Competitor;
   judges?: { user_id: string; scoring_type: "technical" | "performance"; roster_order: number; display_name: string }[];
@@ -214,6 +223,8 @@ export type Ranking = {
   performanceMaximums?: (number | null)[];
   technicalPercentages?: (number | null)[];
   performancePercentages?: (number | null)[];
+  technicalStandardization?: (JudgeStandardization | null)[];
+  performanceStandardization?: (JudgeStandardization | null)[];
   technicalPercentage?: number | null;
   performancePercentage?: number | null;
   raw: number | null;

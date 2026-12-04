@@ -1396,18 +1396,21 @@ select {
   margin-top: 15px;
   border-top: 1px solid var(--border);
 }
-.hotkey-list label {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
+.hotkey-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(85px, 110px) auto;
+  gap: 8px;
   align-items: center;
-  padding-right: 10px;
+  padding: 7px 10px 7px 0;
 }
 .hotkey-list input {
-  width: 110px;
+  width: 100%;
+  min-width: 0;
   font-family: monospace;
   font-size: 12px;
 }
+.hotkey-row button { padding: 6px 8px; font-size: 11px; }
+.hotkey-settings-actions { flex-wrap: wrap; }
 .login {
   position: relative;
   isolation: isolate;

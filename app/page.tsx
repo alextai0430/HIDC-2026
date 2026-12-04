@@ -58,7 +58,7 @@ import {
   Submission,
   tricks,
 } from "@/lib/model";
-import { formatTechnicalLevel, matchHotkeyAction, stepTechnicalLevel, technicalLevelHotkey, technicalLevels } from "@/lib/technical-controls";
+import { formatTechnicalLevel, hasHotkeySequencePrefix, keyboardHotkey, matchHotkeyAction, normalizeHotkeyBinding, stepTechnicalLevel, technicalLevelHotkey, technicalLevels } from "@/lib/technical-controls";
 import { download } from "@/lib/export";
 import TechnicalPointConfiguration from "@/app/components/technical-point-configuration";
 import TeamTechnical, { TeamScoreDetails } from "@/app/components/team-technical";
@@ -81,6 +81,7 @@ import {
   scoreDetailsForCompetitor,
   scoreDetailsExportContent,
   formatJudgeResult,
+  judgeNormalization,
   type ResultsView,
 } from "@/lib/results";
 import {
@@ -361,6 +362,8 @@ export default function Page() {
   const [themePreference, setThemePreference] = useState<"system" | "light" | "dark">("light");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<"account" | "appearance" | "hotkeys" | "privacy" | "session" | null>("account");
+  const [hotkeyMessage, setHotkeyMessage] = useState("");
+  const [hotkeySaving, setHotkeySaving] = useState(false);
   const [profileName, setProfileName] = useState("");
   const [profileUsername, setProfileUsername] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -1077,7 +1080,7 @@ export default function Page() {
     const preferences = profile.hotkey_preferences;
     setHotkeys({ ...defaultKeys, ...(preferences?.keys ?? {}) });
     setKeysEnabled(preferences?.enabled ?? true);
-  }, [profile?.id, profile?.hotkeys_updated_at, profile?.hotkey_preferences]);
+  }, [profile?.id, profile?.hotkeys_updated_at]);
   useEffect(() => {
     if (online && workspace?.appearancePending) void syncAppearance();
   }, [online, workspace?.snapshot.profile.id, workspace?.appearancePending?.updatedAt, syncAppearance]);
@@ -1332,9 +1335,35 @@ export default function Page() {
     setFeatures((prev) =>
       prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f],
     );
+  const hotkeySequence = useRef({ prefix: "", last: 0 });
+  const pendingHotkey = useRef<{ action: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const runLatestHotkey = useRef<(action: string) => void>(() => {});
   useEffect(() => {
-    let prefix = "";
-    let last = 0;
+    hotkeySequence.current = { prefix: "", last: 0 };
+    return () => {
+      if (pendingHotkey.current) clearTimeout(pendingHotkey.current.timer);
+      pendingHotkey.current = null;
+      hotkeySequence.current = { prefix: "", last: 0 };
+    };
+  }, [profile?.id, current?.id, tab, settingsOpen, keysEnabled, canScore, practiceScoring, modal, competitorEdit, userEdit, teamTechnical]);
+  useEffect(() => {
+    const runAction = (action: string) => {
+      if (action === "submit") submit();
+      else if (action === "clear") clear();
+      else if (action === "finish") finish();
+      else if (action === "undo") { if (own?.events.length) remove(own.events[own.events.length - 1]); }
+      else if (action === "level:next") setLevel((current) => stepTechnicalLevel(current, 1));
+      else if (action === "level:previous") setLevel((current) => stepTechnicalLevel(current, -1));
+      else if (action.startsWith("level:")) setLevel(Number(action.split(":")[1]));
+      else if (action.startsWith("execution:")) {
+        const nextExecution = action.slice("execution:".length);
+        if (executionOptions.includes(nextExecution as (typeof executionOptions)[number])) setExecution(nextExecution as (typeof executionOptions)[number]);
+      }
+      else if (action.startsWith("tab:")) setTab(action.slice(4));
+      else if (["T1", "T2", "T3", "A"].includes(action)) toggleFeature(action);
+      else setTrick(action);
+    };
+    runLatestHotkey.current = runAction;
     const listener = (e: KeyboardEvent) => {
       if (
         !keysEnabled ||
@@ -1350,35 +1379,35 @@ export default function Page() {
       )
         return;
       if (e.repeat) return;
-      let key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if (e.code.startsWith("Digit") && e.shiftKey) key = e.code.slice(5);
-      if (e.shiftKey) key = `Shift+${key}`;
-      if (e.altKey) key = `Alt+${key}`;
-      if (e.ctrlKey || e.metaKey) return;
-      const combined = Date.now() - last < 900 ? prefix + key : key;
-      const action = matchHotkeyAction(hotkeys, combined, key);
-      prefix = key;
-      last = Date.now();
-      if (!action) return;
-      e.preventDefault();
-      prefix = "";
-      if (action === "submit") submit();
-      else if (action === "clear") clear();
-      else if (action === "finish") finish();
-      else if (action === "undo" && own?.events.length)
-        remove(own.events[own.events.length - 1]);
-      else if (action === "level:next") setLevel((current) => stepTechnicalLevel(current, 1));
-      else if (action === "level:previous") setLevel((current) => stepTechnicalLevel(current, -1));
-      else if (action.startsWith("level:"))
-        setLevel(Number(action.split(":")[1]));
-      else if (action.startsWith("execution:")) {
-        const nextExecution = action.slice("execution:".length);
-        if (executionOptions.includes(nextExecution as (typeof executionOptions)[number]))
-          setExecution(nextExecution as (typeof executionOptions)[number]);
+      const key = keyboardHotkey(e);
+      if (!key) return;
+      const { prefix, last } = hotkeySequence.current;
+      const combinedAction = prefix && key.length === 1 && Date.now() - last < 900 ? matchHotkeyAction(hotkeys, prefix + key, "") : undefined;
+      const pending = pendingHotkey.current;
+      if (pending) clearTimeout(pending.timer);
+      pendingHotkey.current = null;
+      hotkeySequence.current = { prefix: "", last: 0 };
+      if (combinedAction) {
+        e.preventDefault(); runAction(combinedAction); return;
       }
-      else if (action.startsWith("tab:")) setTab(action.slice(4));
-      else if (["T1", "T2", "T3", "A"].includes(action)) toggleFeature(action);
-      else setTrick(action);
+      if (pending) runAction(pending.action);
+      const action = matchHotkeyAction(hotkeys, key, "");
+      if (hasHotkeySequencePrefix(hotkeys, key)) {
+        e.preventDefault();
+        hotkeySequence.current = { prefix: key, last: Date.now() };
+        if (action) {
+          pendingHotkey.current = { action, timer: setTimeout(() => {
+            pendingHotkey.current = null;
+            hotkeySequence.current = { prefix: "", last: 0 };
+            runLatestHotkey.current(action);
+          }, 900) };
+        }
+      } else if (action) {
+        e.preventDefault();
+        if (pending) {
+          pendingHotkey.current = { action, timer: setTimeout(() => { pendingHotkey.current = null; runLatestHotkey.current(action); }, 0) };
+        } else runAction(action);
+      }
     };
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
@@ -1415,6 +1444,7 @@ export default function Page() {
     setConfirmLoginPassword("");
     setProfileMessage("");
     setProfileMessageError(false);
+    setHotkeyMessage("");
     setAppearanceSyncError("");
     setSettingsOpen(true);
   }
@@ -1427,6 +1457,7 @@ export default function Page() {
     setConfirmLoginPassword("");
     setProfileMessage("");
     setProfileMessageError(false);
+    setHotkeyMessage("");
     setSettingsOpen(true);
   }
   async function saveAppearancePreferences(preferences: AppearancePreferences): Promise<AppearanceSaveResult> {
@@ -1476,15 +1507,18 @@ export default function Page() {
     return result;
   }
   async function saveHotkeyPreferences() {
-    if (!profile || !ref.current) return;
-    const values = Object.values(hotkeys).map((value) => value.trim().toLowerCase()).filter(Boolean);
+    if (!profile || !ref.current || hotkeySaving) return;
+    const values = Object.values(hotkeys).map(normalizeHotkeyBinding).filter(Boolean);
     if (new Set(values).size !== values.length) {
       setSyncError("Hotkeys must be unique. Resolve duplicate bindings before saving.");
+      setHotkeyMessage("Hotkeys must be unique. Resolve duplicate bindings before saving.");
       return;
     }
     const previous = Date.parse(profile.hotkeys_updated_at ?? "1970-01-01T00:00:00.000Z");
     const updatedAt = new Date(Math.max(Date.now(), previous + 1)).toISOString();
     const preferences = { enabled: keysEnabled, keys: { ...hotkeys } };
+    setHotkeySaving(true);
+    setHotkeyMessage("Saving hotkeys…");
     try {
       let savedPreferences = preferences;
       let savedAt = updatedAt;
@@ -1517,8 +1551,12 @@ export default function Page() {
           ? "Hotkeys saved locally and will sync when the connection returns."
           : "Hotkeys saved to your judge profile.");
       setSyncError("");
+      setHotkeyMessage(conflict ? "Newer settings from another device were applied." : !online && !demo ? "Saved locally · awaiting sync" : "Hotkeys saved · synced");
     } catch (error) {
       setSyncError(`Hotkey settings could not be saved: ${(error as Error).message}`);
+      setHotkeyMessage(`Could not save hotkeys: ${(error as Error).message}`);
+    } finally {
+      setHotkeySaving(false);
     }
   }
 
@@ -2292,7 +2330,7 @@ export default function Page() {
             <div className="heading-actions">
               {tab === "Technical" && !teamTechnical && (
                 <button onClick={() => openSettingsSection("hotkeys")}>
-                  <Keyboard size={16} /> Hotkeys <kbd>?</kbd>
+                  <Keyboard size={16} /> Hotkeys
                 </button>
               )}
               {refreshingCompetitor && (
@@ -2661,7 +2699,7 @@ export default function Page() {
                                     </small>
                                   )}
                                 </span>
-                                {keysEnabled && <kbd>{hotkeys[id]}</kbd>}
+                                {keysEnabled && hotkeys[id] && <kbd>{hotkeys[id]}</kbd>}
                               </button>
                             ) : (
                               <div className="unavailable" key={dim}>
@@ -2681,10 +2719,10 @@ export default function Page() {
                         </h3>
                         <div className="level-step-buttons">
                           <button type="button" disabled={!canScore || deductions.includes(trick) || level === technicalLevels[0]} aria-label="Decrease level" title="Level −" onClick={() => setLevel((current) => stepTechnicalLevel(current, -1))}>
-                            Level − <kbd>{keysEnabled ? hotkeys["level:previous"] : ""}</kbd>
+                            Level − {keysEnabled && hotkeys["level:previous"] && <kbd>{hotkeys["level:previous"]}</kbd>}
                           </button>
                           <button type="button" disabled={!canScore || deductions.includes(trick) || level === technicalLevels[technicalLevels.length - 1]} aria-label="Increase level" title="Level +" onClick={() => setLevel((current) => stepTechnicalLevel(current, 1))}>
-                            Level + <kbd>{keysEnabled ? hotkeys["level:next"] : ""}</kbd>
+                            Level + {keysEnabled && hotkeys["level:next"] && <kbd>{hotkeys["level:next"]}</kbd>}
                           </button>
                         </div>
                       </div>
@@ -2774,7 +2812,7 @@ export default function Page() {
                               <small className="control-point-value">{fmt(state.scoringRules.deductions[d])}</small>
                             )}
                           </span>
-                          <kbd>{keysEnabled ? hotkeys[d] : ""}</kbd>
+                          {keysEnabled && hotkeys[d] && <kbd>{hotkeys[d]}</kbd>}
                         </button>
                       ))}
                     </div>
@@ -2799,7 +2837,7 @@ export default function Page() {
                       </b>
                     </div>
                     <button className="clear-button" disabled={!canScore} onClick={() => clear()}>
-                      Clear <kbd>esc</kbd>
+                      Clear {keysEnabled && hotkeys.clear && <kbd>{hotkeys.clear}</kbd>}
                     </button>
                     <button
                       className="primary"
@@ -2808,7 +2846,7 @@ export default function Page() {
                     >
                       <Plus size={18} />
                       {editing ? "Update Event" : "Record Event"}
-                      <kbd>↵</kbd>
+                      {keysEnabled && hotkeys.submit && <kbd>{hotkeys.submit}</kbd>}
                     </button>
                   </div>
                   </>
@@ -3100,8 +3138,9 @@ export default function Page() {
             </div>
             <div className="results-view-summary">
               <span>Ranked by <b>{resultsViewLabel(resultsView, resultsJudges, teamResults)}</b></span>
-              <span>Technical normalized to 70 · Performance averaged to 30</span>
+              <span>{teamResults ? "Team Technical: judge Z-score adjustment /70" : "Solo Technical: unchanged /70"} · Performance: judge Z-score adjustment /30</span>
             </div>
+            <p className="masked-points-note">Z-scores compare each judge’s scores across completed, non-DQ competitors in this division. Adjusted percentages use the group mean and pooled standard deviation, bounded to 0–100%. A constant-scoring judge contributes the group mean; fewer than two comparable scores use raw percentages. Results remain provisional as competitors finish.</p>
             {canViewPoints ? (
               <div className="exports results-exports">
                 {(["csv", "txt"] as const).map((format) => (
@@ -3127,10 +3166,10 @@ export default function Page() {
                       <th>Rank</th>
                       <th>Competitor</th>
                       {resultsJudges.filter((judge) => judge.scoring_type === "technical").map((judge) => <th key={`t-${judge.user_id}`}>Technical · Judge {judge.roster_order}</th>)}
-                      <th>{teamResults ? "Average normalized Technical %" : "Average Technical raw"}</th>
+                      <th>{teamResults ? "Average adjusted Technical %" : "Average Technical raw"}</th>
                       <th>Normalized /70</th>
                       {resultsJudges.filter((judge) => judge.scoring_type === "performance").map((judge) => <th key={`p-${judge.user_id}`}>Performance · Judge {judge.roster_order}</th>)}
-                      <th>Average normalized Performance %</th>
+                      <th>Average adjusted Performance %</th>
                       <th>Performance /30</th>
                       <th>Weighted Final /100</th>
                       <th>Status</th>
@@ -3229,6 +3268,8 @@ export default function Page() {
                       const scoringLabel = judge.scoring_type === "technical" ? "Technical" : "Performance";
                       const status = !saved ? "Not submitted" : saved.dq ? "DQ" : saved.finished ? "Submitted" : "Draft";
                       const judgeNote = notesForView.find(note => note.competitor_id === detailsCompetitor.id && note.user_id === judge.user_id && note.scoring_type === judge.scoring_type);
+                      const detailRanking = state?.rankings?.find(row => row.competitor.id === detailsCompetitor.id);
+                      const adjustment = canViewPoints && detailRanking ? judgeNormalization(detailRanking, judge).standardization : null;
                       return (
                         <details className="score-judge-detail" key={`${judge.scoring_type}-${judge.user_id}`}>
                           <summary>
@@ -3256,6 +3297,9 @@ export default function Page() {
                                   <div className="performance-detail-category"><span>Normalized %</span><b>{canViewPoints ? fmt(saved.normalized_percentage == null ? null : saved.normalized_percentage * 100) : "***"}</b></div>
                                 </div>
                               )}
+                              {adjustment && <div className="performance-detail-grid">
+                                {[["Comparable scores", adjustment.count], ["Judge mean %", adjustment.mean * 100], ["Judge SD (percentage points)", adjustment.deviation * 100], ["Z-score", adjustment.z], ["Reference mean %", adjustment.referenceMean * 100], ["Reference SD", adjustment.referenceDeviation * 100], ["Adjusted %", adjustment.adjusted * 100]].map(([label, value]) => <div className="performance-detail-category" key={String(label)}><span>{label}</span><b>{value == null ? "N/A" : fmt(Number(value))}</b></div>)}
+                              </div>}
                               {practiceReview && resultsAuthorized && <button onClick={() => setModal({ title: "Delete practice score?", body: `Delete only Judge ${judge.roster_order}'s practice submission for ${detailsCompetitor.name}. Official scores are unchanged.`, danger: true, confirmLabel: "Delete practice score", action: () => void api("practice", { action: "delete", id: saved.id, confirmation: "DELETE PRACTICE" }).then(refreshPractice).catch(e => setSyncError(e.message)) })}>Delete practice score</button>}
                               {server && !practiceReview && (
                                 <div className="row-actions score-detail-actions">
@@ -3750,20 +3794,24 @@ export default function Page() {
                 <span>Hotkeys</span><ChevronRight size={16} aria-hidden="true" />
               </button>
               <div className="settings-section-content" id="settings-hotkeys" hidden={settingsSection !== "hotkeys"}>
-                <p className="settings-section-help">Shortcuts are pressed in sequence within 0.9 seconds and pause while typing in a field.</p>
-                <label className="checkbox"><input type="checkbox" checked={keysEnabled} onChange={(event) => {
+                <p className="settings-section-help">Enter a key (for example R), a two-key sequence (r2), or a modifier shortcut (Alt+1). Shortcuts pause while typing in a field.</p>
+                <label className="checkbox"><input type="checkbox" checked={keysEnabled} disabled={hotkeySaving} onChange={(event) => {
                   setKeysEnabled(event.target.checked);
+                  setHotkeyMessage("Unsaved changes");
                 }} /> Enable keyboard shortcuts</label>
                 <div className="hotkey-list">
-                  {Object.entries(hotkeys).map(([action, key]) => <label key={action}>
+                  {Object.entries(hotkeys).map(([action, key]) => <div className="hotkey-row" key={action}>
                     <span>{hotkeyActionLabel(action)}</span>
-                    <input aria-label={`Hotkey for ${action}`} value={key} onChange={(event) => setHotkeys({ ...hotkeys, [action]: event.target.value })} />
-                  </label>)}
+                    <input aria-label={`Hotkey for ${hotkeyActionLabel(action)}`} placeholder="Unmapped" value={key} disabled={hotkeySaving} onChange={(event) => { setHotkeys({ ...hotkeys, [action]: event.target.value }); setHotkeyMessage("Unsaved changes"); }} />
+                    <button type="button" disabled={!key || hotkeySaving} aria-label={`Unmap ${hotkeyActionLabel(action)}`} onClick={() => { setHotkeys(previous => ({ ...previous, [action]: "" })); setHotkeyMessage("Unsaved changes"); }}>Unmap</button>
+                  </div>)}
                 </div>
-                <div className="settings-section-actions">
-                  <button type="button" onClick={() => setHotkeys(defaultKeys)}>Reset Defaults</button>
-                  <button type="button" className="primary" onClick={() => void saveHotkeyPreferences()}>Save Hotkeys</button>
+                <div className="settings-section-actions hotkey-settings-actions">
+                  <button type="button" disabled={hotkeySaving} onClick={() => { setHotkeys(defaultKeys); setHotkeyMessage("Unsaved changes"); }}>Reset Defaults</button>
+                  <button type="button" disabled={hotkeySaving || Object.values(hotkeys).every(key => !key)} onClick={() => { setHotkeys(previous => Object.fromEntries(Object.keys(previous).map(action => [action, ""]))); setHotkeyMessage("Unsaved changes"); }}>Unmap All</button>
+                  <button type="button" className="primary" disabled={hotkeySaving} onClick={() => void saveHotkeyPreferences()}>{hotkeySaving ? "Saving…" : "Save Hotkeys"}</button>
                 </div>
+                {hotkeyMessage && <p className="settings-section-help" role="status">{hotkeyMessage}</p>}
               </div>
             </section>
 

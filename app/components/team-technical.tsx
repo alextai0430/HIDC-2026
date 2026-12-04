@@ -41,16 +41,16 @@ export default function TeamTechnical({ submission, editable, revealPoints, scor
       <ol>
         <li>Score Difficulty and Execution independently, each out of 50. Difficulty carries 40% of the weight and Execution carries 60%.</li>
         <li>Raw Technical = Difficulty<sup>0.4</sup> × Execution<sup>0.6</sup> (weighted geometric mean).</li>
-        <li>Normalize each judge's raw score by dividing it by 50, then average the assigned Technical judges' percentages.</li>
+        <li>Divide each judge’s raw score by 50. For rankings, standardize each judge’s percentages across completed, non-DQ teams using Z-scores. Rescale to the group mean and pooled standard deviation, then average the adjusted percentages.</li>
         <li>Multiply that average by 70 for the Technical contribution. Add the Performance contribution (out of 30) for the final score out of 100.</li>
       </ol>
       <div className="team-scoring-example">
         <strong>Example (one Technical judge)</strong>
         <p>Difficulty 30, Execution 30 = 30 / 50.</p>
         <p>Difficulty 20, Execution 50 = 34.657 / 50.</p>
-        <p>34.657 ÷ 50 ≈ 69.314%, equivalent to 48.520 / 70.</p>
+        <p>34.657 ÷ 50 ≈ 69.314% before judge adjustment.</p>
       </div>
-      <p className="muted">Clean execution has greater influence on the result. Equal Difficulty and Execution scores produce that same score out of 50. Each judge is normalized against the fixed maximum of 50. Final rankings require all assigned judges to submit.</p>
+      <p className="muted">Clean execution has greater influence. Equal Difficulty and Execution scores produce that same raw score out of 50. Judge adjustment requires at least two comparable teams; until then the raw percentages are used. Rankings remain provisional as teams finish.</p>
     </section>
   </section>;
 }
@@ -65,7 +65,7 @@ export function TeamScoreDetails({ submission }: { submission: Submission }) {
       <p>Execution: {fmt(score.execution)} / 50</p>}
     <p>Raw total: {fmt(submission.total)} / {fmt(score.maximum)}</p>
     <p>Normalized: {submission.normalized_percentage == null ? "—" : `${fmt(submission.normalized_percentage * 100)}%`}</p>
-    <p>Judge equivalent /70: {fmt(submission.normalized_percentage == null ? null : submission.normalized_percentage * 70)}</p>
+    <p>Before judge adjustment /70: {fmt(submission.normalized_percentage == null ? null : submission.normalized_percentage * 70)}</p>
     {legacy && score.notes && <p className="team-notes">Legacy notes: {score.notes}</p>}
   </div>;
 }

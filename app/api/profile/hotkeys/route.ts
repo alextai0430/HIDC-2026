@@ -1,4 +1,5 @@
 import { identity } from "@/lib/server";
+import { normalizeHotkeyBinding } from "@/lib/technical-controls";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +15,8 @@ function validPreferences(value: unknown): value is { enabled: boolean; keys: Re
   if (!candidate.keys || typeof candidate.keys !== "object" || Array.isArray(candidate.keys)) return false;
   const entries = Object.entries(candidate.keys as Record<string, unknown>);
   if (entries.length > 100 || entries.some(([action, key]) =>
-    !/^[\w .:+-]{1,80}$/.test(action) || typeof key !== "string" || key.length > 20)) return false;
-  const bindings = entries.map(([, key]) => typeof key === "string" ? key.trim().toLowerCase() : "").filter(Boolean);
+    !/^[\w #.:+-]{1,80}$/.test(action) || typeof key !== "string" || key.length > 20)) return false;
+  const bindings = entries.map(([, key]) => typeof key === "string" ? normalizeHotkeyBinding(key) : "").filter(Boolean);
   return new Set(bindings).size === bindings.length;
 }
 

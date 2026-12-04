@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import ts from "typescript";
+import { hasHotkeySequencePrefix, keyboardHotkey, matchHotkeyAction, normalizeHotkeyBinding } from "../lib/technical-controls";
 
 function load(file: string, overrides: Record<string, unknown>): any {
   const filename = resolve(file);
@@ -100,4 +101,43 @@ test("hotkeys reject cross-profile fields, duplicate bindings, and malformed JSO
   assert.equal(malformed.status, 400);
   assert.match(malformed.headers.get("content-type") ?? "", /^application\/json\b/i);
   assert.deepEqual(f.writes, []);
+});
+
+test("explicitly unmapped shortcuts persist, including shuffle bindings", async () => {
+  const f = fixture();
+  const keys = { "# 2D": "", "T 1D": "", "level:next": "l", submit: "" };
+  const preferences = { enabled: true, keys };
+  const updatedAt = new Date(Date.now() + 10_000).toISOString();
+  const response = await f.handlers.PATCH(f.request("PATCH", { preferences, updatedAt }));
+  assert.equal(response.status, 200);
+  const loaded = (await (await f.handlers.GET(f.request("GET"))).json()).preferences;
+  assert.deepEqual(loaded, preferences);
+  const restored = Object.assign({ "# 2D": "h2", "T 1D": "t1", "level:next": "]", submit: "Enter" }, loaded.keys);
+  assert.equal(matchHotkeyAction(restored, "h2", "2"), undefined);
+  assert.equal(matchHotkeyAction(restored, "t1", "1"), undefined);
+  assert.equal(matchHotkeyAction(restored, "Enter", "Enter"), undefined);
+  assert.equal(matchHotkeyAction(restored, "l", "l"), "level:next");
+  const allUnmapped = Object.fromEntries(Object.keys(keys).map(action => [action, ""]));
+  const cleared = await f.handlers.PATCH(f.request("PATCH", { preferences: { enabled: true, keys: allUnmapped }, updatedAt: new Date(Date.now() + 20_000).toISOString() }));
+  assert.equal(cleared.status, 200);
+  assert.deepEqual((await cleared.json()).preferences.keys, allUnmapped);
+  assert.equal(matchHotkeyAction(allUnmapped, "l", "l"), undefined);
+  assert.equal(matchHotkeyAction(allUnmapped, "", ""), undefined);
+});
+
+test("custom keyboard bindings match actual key events, aliases, modifiers and two-key sequences", () => {
+  const event = (key: string, code = "", modifiers = {}) => keyboardHotkey({ key, code, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...modifiers });
+  const keys = { "T 1D": " Q ", clear: "esc", submit: "Return", "level:next": "Control + Alt + J", "F 2D": "f2", "level:2": "F2", "level:previous": "Spacebar", T1: "Shift+1", A: "f" };
+  assert.equal(matchHotkeyAction(keys, "", event("q", "KeyQ")), "T 1D");
+  assert.equal(matchHotkeyAction(keys, "", event("Escape", "Escape")), "clear");
+  assert.equal(matchHotkeyAction(keys, "", event("Enter", "Enter")), "submit");
+  assert.equal(matchHotkeyAction(keys, "", event("j", "KeyJ", { altKey: true, ctrlKey: true })), "level:next");
+  assert.equal(matchHotkeyAction(keys, "", event(" ", "Space")), "level:previous");
+  assert.equal(matchHotkeyAction(keys, "", event("!", "Digit1", { shiftKey: true })), "T1");
+  assert.equal(matchHotkeyAction(keys, "f2", "2"), "F 2D");
+  assert.equal(matchHotkeyAction(keys, "", event("F2", "F2")), "level:2");
+  assert.equal(hasHotkeySequencePrefix(keys, "f"), true);
+  assert.equal(hasHotkeySequencePrefix({ "level:2": "F2" }, "f"), false);
+  assert.equal(event("Shift", "ShiftLeft", { shiftKey: true }), "");
+  assert.equal(normalizeHotkeyBinding("Alt + Control + J"), "ctrl+alt+j");
 });

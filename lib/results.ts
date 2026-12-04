@@ -53,14 +53,15 @@ export function judgeNormalization(ranking: Ranking, judge: ResultsJudge) {
   return {
     maximum: (technical ? ranking.technicalMaximums : ranking.performanceMaximums)?.[index] ?? null,
     percentage: (technical ? ranking.technicalPercentages : ranking.performancePercentages)?.[index] ?? null,
+    standardization: (technical ? ranking.technicalStandardization : ranking.performanceStandardization)?.[index] ?? null,
   };
 }
 export function formatJudgeResult(ranking: Ranking, judge: ResultsJudge) {
   const score = scoreForAssignedJudge(ranking, judge);
   if (score === null) return "—";
-  const { maximum, percentage } = judgeNormalization(ranking, judge);
+  const { maximum, percentage, standardization } = judgeNormalization(ranking, judge);
   const fmt = (n: number) => Number(n.toFixed(3));
-  return maximum === null ? String(fmt(score)) : `${fmt(score)} / ${fmt(maximum)}${percentage === null ? "" : ` · ${fmt(percentage * 100)}%`}`;
+  return maximum === null ? String(fmt(score)) : `${fmt(score)} / ${fmt(maximum)}${percentage === null ? "" : ` · ${fmt(percentage * 100)}%`}${standardization ? ` · Mean ${fmt(standardization.mean * 100)}% · SD ${fmt(standardization.deviation * 100)} · Z ${standardization.z == null ? "N/A" : fmt(standardization.z)} · Adjusted ${fmt(standardization.adjusted * 100)}%` : ""}`;
 }
 
 function selectedScore(ranking: Ranking, view: ResultsView): number | null {
@@ -71,7 +72,8 @@ function selectedScore(ranking: Ranking, view: ResultsView): number | null {
   const [, scoringType, userId] = view.split(":") as [string, ScoringType, string];
   const judge = ranking.judges?.find((row) => row.user_id === userId && row.scoring_type === scoringType);
   if (!judge) return null;
-  const { percentage } = judgeNormalization(ranking, judge);
+  const { percentage, standardization } = judgeNormalization(ranking, judge);
+  if (standardization) return standardization.adjusted * 100;
   return percentage === null ? scoreForAssignedJudge(ranking, judge) : percentage * 100;
 }
 
@@ -119,11 +121,14 @@ export function rankingResultsExportRows(rows: ResultsRow[], judges: ResultsJudg
     "View score": rounded(row.viewScore),
     ...Object.fromEntries(judges.flatMap((judge) => {
       const label = `${judge.scoring_type === "technical" ? "Technical" : "Performance"} · Judge ${judge.roster_order}`;
-      const { maximum, percentage } = judgeNormalization(row, judge);
+      const { maximum, percentage, standardization: stat } = judgeNormalization(row, judge);
       return [
         [label, rounded(scoreForAssignedJudge(row, judge))],
         ...(judge.scoring_type === "performance" || row.competitor.scoring_format === "team"
-          ? [[label + " maximum", rounded(maximum)], [label + " normalized %", rounded(percentage === null ? null : percentage * 100)]] : []),
+          ? [[label + " maximum", rounded(maximum)], [label + " normalized %", rounded(percentage === null ? null : percentage * 100)],
+            [label + " mean %", rounded(stat ? stat.mean * 100 : null)], [label + " SD (percentage points)", rounded(stat ? stat.deviation * 100 : null)],
+            [label + " Z-score", rounded(stat?.z ?? null)], [label + " adjusted %", rounded(stat ? stat.adjusted * 100 : percentage == null ? null : percentage * 100)],
+            [label + " reference mean %", rounded(stat ? stat.referenceMean * 100 : null)], [label + " reference SD", rounded(stat ? stat.referenceDeviation * 100 : null)], [label + " sample size", stat?.count ?? null]] : []),
       ];
     })),
     "Average Technical raw": rounded(row.raw),
@@ -283,6 +288,16 @@ export function scoreDetailsExportContent(
         }
       }
       const note = notes.find(n => n.user_id === judge.user_id && n.scoring_type === judge.scoring_type && n.practice === practice && n.competitor_id === competitor.id);
+      const stat = ranking ? judgeNormalization(ranking, judge).standardization : null;
+      if (stat && revealPoints) {
+        metric("Judge sample size", stat.count);
+        metric("Judge mean %", point(stat.mean * 100));
+        metric("Judge SD (percentage points)", point(stat.deviation * 100));
+        metric("Z-score", stat.z == null ? "N/A" : point(stat.z));
+        metric("Reference mean %", point(stat.referenceMean * 100));
+        metric("Reference SD", point(stat.referenceDeviation * 100));
+        metric("Adjusted percentage", point(stat.adjusted * 100));
+      }
       if (note?.note && revealPoints) {
         lines.push(practice ? "PRACTICE JUDGE NOTES" : "COMPETITION JUDGE NOTES");
         if (format === "txt") lines.push(...note.note.split(/\r?\n/).map(line => `  ${line}`));
