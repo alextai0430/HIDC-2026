@@ -2064,6 +2064,9 @@ export default function Page() {
           </span>
         </button>
         <div className="header-right">
+          <span className={`header-mode-status ${practiceData?.practice ? "is-practice" : ""}`} role="status">
+            {practiceData?.practice ? "PRACTICE MODE" : practiceData || demo ? "COMPETITION MODE" : "CHECKING MODE…"}
+          </span>
           {appearance.template === "sidebar-workspace" ? (
             <button
               type="button"
@@ -2273,10 +2276,7 @@ export default function Page() {
         </div>
       )}
       <main className="workspace">
-        <div className="panel practice-mode-banner practice-mode-status" role="status">
-          <strong>{practiceData?.practice ? "PRACTICE MODE" : practiceData || demo ? "COMPETITION MODE" : "CHECKING SCORING MODE…"}</strong>
-          {practiceError && <span role="alert">Mode or practice sync needs attention: {practiceError}</span>}
-        </div>
+        {practiceError && <p className="error" role="alert">Mode or practice sync needs attention: {practiceError}</p>}
         <div className="page-heading">
           <div>
             <div className="eyebrow">
