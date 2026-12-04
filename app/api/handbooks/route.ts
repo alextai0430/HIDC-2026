@@ -13,7 +13,7 @@ const handbookSources = {
   },
   "technical-card": {
     title: "Technical Judge Card",
-    directUrl: "https://claude.ai/artifact/RwJK5mWJxSKjq3FrPZCvmX",
+    directUrl: "/handbook/technical-card",
   },
   performance: {
     title: "Performance Handbook",

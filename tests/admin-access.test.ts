@@ -123,6 +123,8 @@ test("handbook API exposes only the current role's live reference links", async 
   assert.equal(technicalRows[0].key, "technical");
   assert.match(technicalRows[0].embedUrl, /#gid=0$/);
   assert.equal(technicalRows[1].key, "technical-card");
+  assert.equal(technicalRows[1].directUrl, "/handbook/technical-card");
+  assert.doesNotMatch(JSON.stringify(technicalRows[1]), /claude\.ai|claudeusercontent/);
   assert.match(technicalRows[1].html, /HIDC 2026 tech judge card/);
   assert.match(technicalRows[1].html, /Double Butterfly Gen/);
   assert.doesNotMatch(JSON.stringify(technicalRows), /1Fc4-lCVd/);

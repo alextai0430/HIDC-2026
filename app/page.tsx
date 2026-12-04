@@ -2356,8 +2356,8 @@ export default function Page() {
             <div className="panel-heading handbook-heading">
               <h2><BookOpen size={19} /> Judge Handbook</h2>
               {activeHandbook && (
-                <a className="handbook-open-link" href={activeHandbook.directUrl} target="_blank" rel="noopener noreferrer">
-                  {activeHandbook.key === "technical-card" ? "Open original card" : "Open in Google Sheets"} <ArrowRight size={15} />
+                <a className="handbook-open-link" href={activeHandbook.key === "technical-card" ? `${activeHandbook.directUrl}?theme=${theme === "dark" ? "dark" : "light"}` : activeHandbook.directUrl} target="_blank" rel="noopener noreferrer">
+                  {activeHandbook.key === "technical-card" ? "Open full card" : "Open in Google Sheets"} <ArrowRight size={15} />
                 </a>
               )}
             </div>
