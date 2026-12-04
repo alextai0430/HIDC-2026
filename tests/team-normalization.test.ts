@@ -111,3 +111,22 @@ test("Judge Z-score normalization equalizes generous and strict judges and expor
   assert.equal(constant.performanceStandardization![0]!.z, null);
   assert.equal(constant.performanceStandardization![0]!.adjusted, constant.performanceStandardization![0]!.referenceMean);
 });
+
+test("Practice displays judge statistics before the entire panel submits, without completing competitors", () => {
+  const competitors = [competitor, { ...competitor, id: "second", position: 2 }];
+  const rows = [
+    { ...submissions[0], team_score: team(25, 25) },
+    { ...submissions[0], id: "second-t1", competitor_id: "second", team_score: team(35, 35) },
+    submissions[2],
+  ];
+  const result = rankGlobal(competitors, rows, rules, assignments, undefined, true);
+  const first = result.find(r => r.competitor.id === competitor.id)!;
+  assert.equal(first.complete, false);
+  assert.equal(first.final, null);
+  assert.equal(first.technicalStandardization![0]!.count, 2);
+  assert.ok(Math.abs(first.technicalStandardization![0]!.z! + 1) < 1e-12);
+  assert.equal(first.performanceStandardization![0]!.count, 1);
+  assert.equal(first.performanceStandardization![0]!.z, null);
+  assert.equal(first.performanceStandardization![0]!.adjusted, 0.8);
+  assert.equal(rankGlobal(competitors, rows, rules, assignments)[0].technicalStandardization, undefined);
+});

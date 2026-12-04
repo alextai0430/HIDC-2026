@@ -5,8 +5,8 @@ const averageOf = (values: number[]) => values.reduce((sum, value) => sum + valu
 
 // Compare finished, non-DQ competitors only, within one division and scoring group.
 // Rescale each judge's z-score onto a common mean and pooled within-judge spread.
-function standardizeJudges(group: Ranking[], type: "technical" | "performance") {
-  const eligible = group.filter(row => row.complete && !row.dq && (type === "performance" || row.competitor.scoring_format === "team"));
+function standardizeJudges(group: Ranking[], type: "technical" | "performance", practice: boolean) {
+  const eligible = group.filter(row => (practice || row.complete) && !row.dq && (type === "performance" || row.competitor.scoring_format === "team"));
   const percentages = (row: Ranking) => type === "technical" ? row.technicalPercentages : row.performancePercentages;
   const judges = (row: Ranking) => (row.judges ?? []).filter(judge => judge.scoring_type === type);
   const samples = new Map<string, number[]>();
@@ -19,19 +19,22 @@ function standardizeJudges(group: Ranking[], type: "technical" | "performance") 
     return [id, { count: values.length, mean, deviation: Math.sqrt(averageOf(values.map(value => (value - mean) ** 2))) }];
   }));
   const comparable = [...stats.values()].filter(stat => stat.count >= 2);
-  if (!comparable.length) return;
-  const referenceMean = averageOf(comparable.map(stat => stat.mean));
-  const referenceDeviation = Math.sqrt(averageOf(comparable.map(stat => stat.deviation ** 2)));
+  if (!stats.size || (!practice && !comparable.length)) return;
+  const reference = comparable.length ? comparable : [...stats.values()];
+  const referenceMean = averageOf(reference.map(stat => stat.mean));
+  const referenceDeviation = Math.sqrt(averageOf(reference.map(stat => stat.deviation ** 2)));
   for (const row of eligible) {
     const raw = percentages(row) ?? [];
     const details: (JudgeStandardization | null)[] = judges(row).map((judge, index) => {
       const stat = stats.get(judge.user_id);
       const value = raw[index];
-      if (!stat || stat.count < 2 || value == null) return null;
-      const z = stat.deviation > 1e-12 ? (value - stat.mean) / stat.deviation : null;
-      const adjusted = Math.min(1, Math.max(0, referenceMean + (z ?? 0) * referenceDeviation));
+      if (!stat || (!practice && stat.count < 2) || value == null) return null;
+      const z = stat.count >= 2 && stat.deviation > 1e-12 ? (value - stat.mean) / stat.deviation : null;
+      const adjusted = stat.count < 2 ? value : Math.min(1, Math.max(0, referenceMean + (z ?? 0) * referenceDeviation));
       return { ...stat, z, adjusted, referenceMean, referenceDeviation };
     });
+    if (type === "technical") row.technicalStandardization = details;
+    else row.performanceStandardization = details;
     const adjusted = raw.map((value, index) => details[index]?.adjusted ?? value);
     if (!adjusted.length || adjusted.some(value => value == null)) continue;
     const mean = averageOf(adjusted as number[]);
@@ -89,6 +92,7 @@ export function rankGlobal(
   rules: ScoringRules,
   assignments?: { division: string; slot: number; user_id: string; scoring_type?: "technical" | "performance" }[],
   judgeRoster?: { competitor_id: string; user_id: string; scoring_type: "technical" | "performance"; roster_order: number; display_name: string; role_snapshot?: string; expected: boolean }[],
+  practice = false,
 ): Ranking[] {
   const rows = competitors
     .filter((c) => !c.archived && c.division !== "Exhibition")
@@ -172,8 +176,8 @@ export function rankGlobal(
     });
   for (const division of new Set(rows.map((r) => r.competitor.division))) {
     const group = rows.filter((r) => r.competitor.division === division);
-    standardizeJudges(group, "technical");
-    standardizeJudges(group, "performance");
+    standardizeJudges(group, "technical", practice);
+    standardizeJudges(group, "performance", practice);
     const max = Math.max(
       0,
       ...group.filter((r) => r.complete && !r.dq).map((r) => r.raw ?? 0),

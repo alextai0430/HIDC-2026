@@ -42,14 +42,14 @@ export async function GET(req: Request) {
       }
       return visible;
     });
-    const reviewRankings = rankGlobal(competitors, submissions, config.rules, reviewAssignments);
+    const reviewRankings = rankGlobal(competitors, submissions, config.rules, reviewAssignments, undefined, true);
     return Response.json({
       ...mode.data, viewerId: profile.id, competitors: review || mode.data.practice ? competitors : competitors.filter(c => submissions.some(s => s.competitor_id === c.id && s.user_id === profile.id)), assignments: review ? assignments : ownAssignments,
       practiceTotals: peerReview && mode.data.practice ? submissions.map(s => ({ competitor_id: s.competitor_id, slot: s.slot, scoring_type: s.scoring_type, total: total(s, config.rules) })) : [],
       practiceResults: peerReview && mode.data.practice ? reviewRankings.map(r => ({ competitor_id: r.competitor.id, rank: r.rank, final: r.final })) : [],
       review: { competitors, assignments: reviewAssignments, submissions: reviewSubmissions, rankings: reviewRankings },
       submissions: submissions.filter(s => review || s.user_id === profile.id).map(s => stateSubmissionForProfile(profile, s, points || practicePoints, config.rules)),
-      rankings: review && points ? rankGlobal(competitors, submissions, config.rules, assignments) : [],
+      rankings: review && points ? reviewRankings : [],
       feedback: notes.data, pointAccess: points,
       ...(points || practicePoints ? { scoringRules: config.rules } : {}),
     }, { headers: { "Cache-Control": "no-store" } });

@@ -3140,7 +3140,7 @@ export default function Page() {
               <span>Ranked by <b>{resultsViewLabel(resultsView, resultsJudges, teamResults)}</b></span>
               <span>{teamResults ? "Team Technical: judge Z-score adjustment /70" : "Solo Technical: unchanged /70"} · Performance: judge Z-score adjustment /30</span>
             </div>
-            <p className="masked-points-note">Z-scores compare each judge’s scores across completed, non-DQ competitors in this division. Adjusted percentages use the group mean and pooled standard deviation, bounded to 0–100%. A constant-scoring judge contributes the group mean; fewer than two comparable scores use raw percentages. Results remain provisional as competitors finish.</p>
+            <p className="masked-points-note">{practiceReview ? "Practice Z-scores compare each judge’s own submitted scores across non-DQ competitors in this division, even before other judges submit." : "Z-scores compare each judge’s scores across completed, non-DQ competitors in this division."} Adjusted percentages use the group mean and pooled standard deviation, bounded to 0–100%. A constant-scoring judge contributes the group mean; fewer than two comparable scores use raw percentages. Results remain provisional as competitors finish.</p>
             {canViewPoints ? (
               <div className="exports results-exports">
                 {(["csv", "txt"] as const).map((format) => (
