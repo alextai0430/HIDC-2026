@@ -2273,9 +2273,8 @@ export default function Page() {
         </div>
       )}
       <main className="workspace">
-        <div className="panel practice-mode-banner" role="status">
+        <div className="panel practice-mode-banner practice-mode-status" role="status">
           <strong>{practiceData?.practice ? "PRACTICE MODE" : practiceData || demo ? "COMPETITION MODE" : "CHECKING SCORING MODE…"}</strong>
-          {practiceData?.practice && <span>Practice scores are separate from official results. Select an assigned competitor to rehearse.</span>}
           {practiceError && <span role="alert">Mode or practice sync needs attention: {practiceError}</span>}
         </div>
         <div className="page-heading">
