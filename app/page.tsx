@@ -3280,7 +3280,7 @@ export default function Page() {
                       const detailRanking = state?.rankings?.find(row => row.competitor.id === detailsCompetitor.id);
                       const adjustment = canViewPoints && detailRanking ? judgeNormalization(detailRanking, judge).standardization : null;
                       const JudgeCard = compareScoreDetails ? "article" : "details";
-                      const JudgeHeader = compareScoreDetails ? "header" : "summary";
+                      const JudgeHeader = compareScoreDetails ? "div" : "summary";
                       return (
                         <JudgeCard className="score-judge-detail" key={`${judge.scoring_type}-${judge.user_id}`}>
                           <JudgeHeader className="score-judge-header">
