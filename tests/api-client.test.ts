@@ -29,7 +29,7 @@ function loadApi(auth: {
     ? { createClient: () => ({ auth }) }
     : nativeRequire(name);
   new Function("require", "module", "exports", source)(require, module, module.exports);
-  return module.exports as { api: (path: string, body?: unknown, options?: { method?: string }) => Promise<unknown> };
+  return module.exports as { api: (path: string, body?: unknown, options?: { method?: string; showPoints?: boolean }) => Promise<unknown> };
 }
 
 test("api helper sends profile updates as PATCH and accepts an empty successful response", async () => {
@@ -93,7 +93,7 @@ test("api helper refreshes an expired session once and retries identity failures
       : Response.json({ ok: true });
   };
   try {
-    assert.deepEqual(await api("verify-admin", { password: "test" }), { ok: true });
+    assert.deepEqual(await api("state", undefined, { showPoints: true }), { ok: true });
     assert.deepEqual(tokens, ["Bearer expired-token", "Bearer refreshed-token"]);
     assert.equal(refreshes, 1);
   } finally {
@@ -101,23 +101,18 @@ test("api helper refreshes an expired session once and retries identity failures
   }
 });
 
-test("api helper does not refresh a session for a wrong Admin password", async () => {
-  let refreshes = 0;
-  const { api } = loadApi({
-    getSession: async () => ({ data: { session: { access_token: "valid-token" } } }),
-    refreshSession: async () => {
-      refreshes += 1;
-      return { data: { session: null }, error: new Error("Unexpected refresh") };
-    },
-  });
+test("Show Points requests send only the visibility preference, never an Admin unlock token", async () => {
+  const { api } = loadApi();
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => Response.json(
-    { error: "Incorrect admin password." },
-    { status: 401 },
-  );
+  let headers: Headers | undefined;
+  globalThis.fetch = async (_input, init) => {
+    headers = new Headers(init?.headers);
+    return Response.json({ ok: true });
+  };
   try {
-    await assert.rejects(api("verify-admin", { password: "wrong" }), /Incorrect admin password/);
-    assert.equal(refreshes, 0);
+    await api("state", undefined, { showPoints: true });
+    assert.equal(headers?.get("x-hidc-show-points"), "1");
+    assert.equal(headers?.has("x-hidc-admin-unlock"), false);
   } finally {
     globalThis.fetch = originalFetch;
   }

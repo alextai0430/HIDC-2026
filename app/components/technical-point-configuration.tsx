@@ -28,7 +28,6 @@ type Preview = {
 type PreviousRevision = { revision: number; updatedAt: string | null; rules: ScoringRules };
 type ConfigurationWithHistory = ScoringConfiguration & { previousRevisions?: PreviousRevision[] };
 type Props = {
-  adminUnlockToken: string;
   queuedActions: number;
   oldestQueuedRevision?: number;
   onSaved: (revision: number) => void | Promise<void>;
@@ -80,7 +79,6 @@ function validateDraft(rules: ScoringRules) {
 }
 
 export default function TechnicalPointConfiguration({
-  adminUnlockToken,
   queuedActions,
   oldestQueuedRevision,
   onSaved,
@@ -101,7 +99,7 @@ export default function TechnicalPointConfiguration({
     let active = true;
     setLoading(true);
     setError("");
-    void api("scoring-configuration", undefined, { adminUnlockToken, showPoints: true })
+    void api("scoring-configuration", undefined, { showPoints: true })
       .then((configuration: ConfigurationWithHistory) => {
         if (!active) return;
         const nextDraft = toDraft(configuration.rules);
@@ -121,7 +119,7 @@ export default function TechnicalPointConfiguration({
     return () => {
       active = false;
     };
-  }, [adminUnlockToken]);
+  }, []);
 
   const setValue = (group: "bases" | "deductions" | "levels" | "features" | "executions", key: string, value: string, category?: string) => {
     setDraft((current) => {
@@ -155,7 +153,7 @@ export default function TechnicalPointConfiguration({
         action: "preview",
         expectedRevision: revision,
         rules,
-      }, { adminUnlockToken, showPoints: true });
+      }, { showPoints: true });
       if (nextPreview.unchanged) {
         setMessage("No point values changed.");
         return;
@@ -181,7 +179,7 @@ export default function TechnicalPointConfiguration({
         rules: parseDraft(draft),
         impact: preview.impact,
         confirmation: confirmPhrase,
-      }, { adminUnlockToken, showPoints: true });
+      }, { showPoints: true });
       const nextDraft = toDraft(result.rules);
       setRevision(result.revision);
       setDraft(nextDraft);

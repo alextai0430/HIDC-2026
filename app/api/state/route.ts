@@ -3,7 +3,7 @@ import { rankGlobal } from "@/lib/scoring";
 import { Submission } from "@/lib/model";
 import { canManage, canViewOrganizerResults } from "@/lib/access";
 import { sanitizeAuditRows } from "@/lib/audit";
-import { requestHasPointAccess } from "@/lib/admin-unlock";
+import { requestHasPointAccess } from "@/lib/point-visibility";
 import { loadScoringConfiguration } from "@/lib/scoring-config";
 import { stateSubmissionForProfile } from "@/lib/scoped";
 export const dynamic = "force-dynamic";
@@ -12,8 +12,17 @@ export async function GET(req: Request) {
     const { client, profile } = await identity(req);
     const fullAccess = canManage(profile);
     const resultsAccess = canViewOrganizerResults(profile);
-    const revealPoints = requestHasPointAccess(req, profile.id);
+    const revealPoints = canViewOrganizerResults(profile) && requestHasPointAccess(req);
     const scoringConfiguration = await loadScoringConfiguration(client);
+    let assignmentsQuery = client.from("division_judges").select("division,slot,user_id,scoring_type");
+    if (!fullAccess) assignmentsQuery = assignmentsQuery.eq("user_id", profile.id);
+    const assignmentRows = await assignmentsQuery;
+    if (assignmentRows.error) throw assignmentRows.error;
+    const currentAssignments = assignmentRows.data ?? [];
+    const revealOwnTechnicalPoints = profile.role === "technical_judge" ||
+      (profile.role === "judge" && (profile.slot ?? 1) <= 3) ||
+      ((profile.role === "organizer" || profile.role === "server_admin") &&
+        currentAssignments.some((row: any) => row.user_id === profile.id && row.scoring_type === "technical"));
     const { data: allCompetitors, error } = await client
       .from("competitors")
       .select("*")
@@ -34,16 +43,12 @@ export async function GET(req: Request) {
         submission,
         revealPoints,
         scoringConfiguration.rules,
+        revealOwnTechnicalPoints,
       ),
     );
     const divisionRows = await client.from("divisions").select("name,scoring_format");
     if (divisionRows.error) throw divisionRows.error;
     const ownProfile = await withAvatar(client, profile);
-    let assignmentsQuery = client.from("division_judges").select("division,slot,user_id,scoring_type");
-    if (!fullAccess) assignmentsQuery = assignmentsQuery.eq("user_id", profile.id);
-    const assignmentRows = await assignmentsQuery;
-    if (assignmentRows.error) throw assignmentRows.error;
-    const currentAssignments = assignmentRows.data ?? [];
     const rosterQuery = await client.from("competitor_judges")
       .select("competitor_id,user_id,scoring_type,roster_order,display_name,role_snapshot,expected");
     if (rosterQuery.error) throw rosterQuery.error;
@@ -86,7 +91,7 @@ export async function GET(req: Request) {
       competitors,
       protected: fullAccess,
       pointAccess: revealPoints,
-      ...(revealPoints ? { scoringRules: scoringConfiguration.rules } : {}),
+      ...(revealPoints || revealOwnTechnicalPoints ? { scoringRules: scoringConfiguration.rules } : {}),
       scoringConfigRevision: scoringConfiguration.revision,
       submissions,
       assignments,

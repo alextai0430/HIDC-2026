@@ -402,15 +402,7 @@ export default function Page() {
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
     [loginBusy, setLoginBusy] = useState(false),
-    [adminPassword, setAdminPassword] = useState(""),
-    [adminPasswordError, setAdminPasswordError] = useState(""),
-    [adminPasswordBusy, setAdminPasswordBusy] = useState(false),
-    [adminUnlocked, setAdminUnlocked] = useState(false),
-    [adminUnlockToken, setAdminUnlockToken] = useState<string | null>(null),
     [showPoints, setShowPoints] = useState(false),
-    [newAdminTabPassword, setNewAdminTabPassword] = useState(""),
-    [confirmAdminTabPassword, setConfirmAdminTabPassword] = useState(""),
-    [adminTabPasswordMessage, setAdminTabPasswordMessage] = useState(""),
     [filter, setFilter] = useState("All divisions"),
     [competitorEdit, setCompetitorEdit] = useState<Partial<Competitor> | null>(
       null,
@@ -450,7 +442,15 @@ export default function Page() {
   const canManageScoringConfig = !!profile && canManageScoringConfiguration(profile);
   const organizer = profile?.role === "organizer" || profile?.role === "server_admin";
   const canViewPoints =
-    (practiceReview && !!practiceData) || (practiceScoring && !!practiceData?.scoringRules) || (adminUnlocked && showPoints && !!adminUnlockToken && state?.pointAccess === true);
+    (practiceReview && !!practiceData && (!resultsAuthorized || showPoints)) ||
+    (practiceScoring && !!practiceData?.scoringRules && (!resultsAuthorized || showPoints)) ||
+    (resultsAuthorized && showPoints && state?.pointAccess === true);
+  const assignedTechnicalJudge = !!profile && (
+    profile.role === "technical_judge" ||
+    (profile.role === "judge" && (profile.slot ?? 1) <= 3) ||
+    state?.assignments?.some(assignment => assignment.user_id === profile.id && assignment.scoring_type === "technical") === true
+  );
+  const canViewTechnicalScoringValues = canViewPoints || assignedTechnicalJudge;
   const canViewSubmissionPoints = (submission?: Submission) =>
     !!submission && canViewPoints;
   const canViewLivePerformancePoints = (submission?: Submission) =>
@@ -850,11 +850,9 @@ export default function Page() {
       api(
         "state",
         undefined,
-        adminUnlocked && showPoints && adminUnlockToken
-          ? { adminUnlockToken, showPoints: true }
-          : undefined,
+        resultsAuthorized && showPoints ? { showPoints: true } : undefined,
       ),
-    [adminUnlocked, adminUnlockToken, showPoints],
+    [resultsAuthorized, showPoints],
   );
   const refresh = useCallback(async () => {
     if (demo || !navigator.onLine) return;
@@ -904,9 +902,9 @@ export default function Page() {
     const userId = ref.current?.snapshot.profile.id;
     if (!userId) return;
     const result = await api<NonNullable<typeof practiceData>>("practice", undefined,
-      adminUnlockToken ? { adminUnlockToken, showPoints } : undefined);
+      resultsAuthorized && showPoints ? { showPoints: true } : undefined);
     if (ref.current?.snapshot.profile.id === userId) { setPracticeData(result); setPracticeError(""); }
-  }, [adminUnlockToken, showPoints]);
+  }, [resultsAuthorized, showPoints]);
   useEffect(() => {
     if (!officialState?.profile.id || demo) return;
     let running = false;
@@ -1102,13 +1100,11 @@ export default function Page() {
     return () => media.removeEventListener("change", apply);
   }, [themePreference, appearance]);
   useEffect(() => {
-    if (adminUnlocked && showPoints && officialState && !officialState.pointAccess) {
-      setAdminUnlocked(false);
-      setAdminUnlockToken(null);
+    if (resultsAuthorized && showPoints && officialState && !officialState.pointAccess) {
       setShowPoints(false);
-      setAdminPasswordError("Admin access expired. Enter the Admin password again.");
+      setNotice("Score visibility was turned off because organizer access is no longer available.");
     }
-  }, [adminUnlocked, showPoints, officialState?.pointAccess]);
+  }, [resultsAuthorized, showPoints, officialState?.pointAccess]);
   useEffect(() => {
     if (tab !== "Handbook" || !handbookAccess.length) {
       setHandbooks([]);
@@ -1703,8 +1699,6 @@ export default function Page() {
     ref.current = null;
     setWorkspace(null);
     setSettingsOpen(false);
-    setAdminUnlockToken(null);
-    setAdminUnlocked(false);
     setShowPoints(false);
     previewAppearance(defaultAppearance);
   }
@@ -1718,100 +1712,22 @@ export default function Page() {
     await signOut();
     setNotice("Your offline cache was cleared.");
   }
-  async function verifyAdminPassword(e: React.FormEvent) {
-    e.preventDefault();
-    setAdminPasswordError("");
-    if (!navigator.onLine) {
-      setAdminPasswordError("Admin unlock requires connection. Reconnect and try again.");
-      return;
-    }
-    setAdminPasswordBusy(true);
-    try {
-      const result = await api("verify-admin", { password: adminPassword });
-      if (!result.unlockToken)
-        throw new Error("The server did not provide an Admin unlock.");
-      setAdminUnlockToken(result.unlockToken);
-      setAdminUnlocked(true);
-      setShowPoints(false);
-      setAdminPassword("");
-      setSyncError("");
-    } catch (e) {
-      const error = e as Error;
-      setAdminPasswordError(
-        !navigator.onLine || error instanceof TypeError
-          ? "Admin unlock requires connection. Reconnect and try again."
-          : error instanceof ApiResponseError && error.status === 401 && error.message === "Sign in required"
-            ? "Your sign-in session is no longer valid. Sign in again to unlock Admin."
-            : error.message,
-      );
-    } finally {
-      setAdminPasswordBusy(false);
-    }
-  }
   async function toggleShowPoints() {
-    if (!adminUnlocked || !adminUnlockToken || !profile) return;
-    if (showPoints) {
-      setShowPoints(false);
-      try {
-        const snapshot: Snapshot = await api("state");
-        await commit({ snapshot, queue: ref.current?.queue ?? [] });
-      } catch (error) {
-        setSyncError((error as Error).message);
-      }
+    if (!resultsAuthorized || !profile) return;
+    const nextShowPoints = !showPoints;
+    if (!navigator.onLine) {
+      setSyncError("Show Points requires a connection. Reconnect and try again.");
       return;
     }
     try {
-      const snapshot: Snapshot = await api("state", undefined, {
-        adminUnlockToken,
-        showPoints: true,
-      });
-      if (!snapshot.pointAccess) {
-        setAdminUnlocked(false);
-        setAdminUnlockToken(null);
-        throw new Error("Admin access expired. Enter the Admin password again.");
-      }
+      const snapshot: Snapshot = await api("state", undefined, nextShowPoints ? { showPoints: true } : undefined);
+      if (nextShowPoints && !snapshot.pointAccess) throw new Error("Your account is not authorized to reveal organizer score data.");
       await commit({ snapshot, queue: ref.current?.queue ?? [] });
-      setShowPoints(true);
+      setShowPoints(nextShowPoints);
+      setSyncError("");
+      void refreshPractice();
     } catch (error) {
-      setShowPoints(false);
-      const failure = error as Error;
-      setAdminPasswordError(
-        !navigator.onLine || failure instanceof TypeError
-          ? "Admin unlock requires connection. Reconnect and try again."
-          : failure instanceof ApiResponseError && failure.status === 401 && failure.message === "Sign in required"
-            ? "Your sign-in session is no longer valid. Sign in again to view points."
-            : failure.message,
-      );
-    }
-  }
-  function lockAdmin() {
-    setAdminUnlocked(false);
-    setAdminUnlockToken(null);
-    setShowPoints(false);
-    setAdminPassword("");
-    setAdminPasswordError("");
-    void api("state")
-      .then((snapshot: Snapshot) =>
-        commit({ snapshot, queue: ref.current?.queue ?? [] }),
-      )
-      .catch((error) => setSyncError((error as Error).message));
-  }
-  async function changeAdminTabPassword(e: React.FormEvent) {
-    e.preventDefault();
-    setAdminTabPasswordMessage("");
-    if (newAdminTabPassword !== confirmAdminTabPassword) {
-      setAdminTabPasswordMessage("The new passwords do not match.");
-      return;
-    }
-    try {
-      if (demo)
-        throw new Error("Changing the shared password requires the live site.");
-      await api("admin-tab-password", { password: newAdminTabPassword });
-      setNewAdminTabPassword("");
-      setConfirmAdminTabPassword("");
-      setAdminTabPasswordMessage("Shared Admin-tab password updated.");
-    } catch (e) {
-      setAdminTabPasswordMessage((e as Error).message);
+      setSyncError((error as Error).message);
     }
   }
   async function manage(action: string, data: unknown) {
@@ -1986,8 +1902,6 @@ export default function Page() {
     const local = await readLocal(snapshot.profile.id);
     await commit(local ?? { snapshot, queue: [] });
     localStorage.setItem("hidc-demo-user", snapshot.profile.id);
-    setAdminUnlockToken(null);
-    setAdminUnlocked(false);
     setShowPoints(false);
     setSelected(null);
     setTab(defaultScoreTab(local?.snapshot ?? snapshot));
@@ -2072,7 +1986,6 @@ export default function Page() {
     "Saved Competitors",
     ...(resultsAuthorized ? ["Rankings"] : []),
     ...(!demo ? ["Practice Data"] : []),
-    "Admin",
   ];
   const scoringNotes = canEditNotes && current && profile ? <JudgeNotesPanel key={`${profile.id}:${current.id}:${practiceScoring}`} userId={profile.id} competitorId={current.id} practice={practiceScoring} modeRevision={practiceData?.revision} /> :
     <ReadOnlyJudgeNotes practice={practiceScoring}
@@ -2184,9 +2097,6 @@ export default function Page() {
             key={name}
             className={tab === name ? "active" : ""}
             onClick={() => {
-              if (name === "Admin") {
-                setAdminPasswordError("");
-              }
               setTab(name);
               setSelected(null);
               clear();
@@ -2214,15 +2124,9 @@ export default function Page() {
           JUDGE CONSOLE <b>2026</b>
         </span>
       </nav>
-      {adminUnlocked && adminUnlockToken && tab !== "Admin" && !practiceContext ? (
+      {resultsAuthorized && !demo ? (
         <div className="admin-session-bar" role="status">
-          <span>
-            Admin unlocked · {showPoints
-              ? "permitted points visible"
-              : profile?.role === "performance_judge"
-                ? "your Performance points visible · other scores hidden"
-                : "score values hidden"}
-          </span>
+          <span>{showPoints ? "Numeric scores visible" : "Numeric scores hidden"}</span>
           <button
             type="button"
             className={`admin-points-toggle ${showPoints ? "enabled" : ""}`}
@@ -2547,7 +2451,7 @@ export default function Page() {
             <div className={`scoring-with-notes${teamTechnical ? " team-scoring-with-notes" : tab === "Performance" ? " performance-scoring-with-notes" : ""}`}>
             <div className="scoring-main-area">
             {teamTechnical ? (
-              <TeamTechnical key={`${current?.id}:${viewingJudgeId}:${displayed?.version ?? 0}`} submission={displayed} editable={canScore} revealPoints={canViewPoints} scoringRules={canViewPoints ? state.scoringRules : undefined}
+              <TeamTechnical key={`${current?.id}:${viewingJudgeId}:${displayed?.version ?? 0}`} submission={displayed} editable={canScore} revealPoints={canViewTechnicalScoringValues} scoringRules={canViewTechnicalScoringValues ? state.scoringRules : undefined}
                 onSave={score => persistAction("team_score", score)} onSubmit={finish} />
             ) : tab === "Technical" ? (
               <div className="technical-layout">
@@ -2605,7 +2509,7 @@ export default function Page() {
                             </small>
                           </div>
                         <span className="event-points" aria-label="Event points">
-                          {canViewPoints
+                          {canViewTechnicalScoringValues
                             ? event.value === undefined ? "***" : fmt(event.value)
                             : "***"}
                         </span>
@@ -2638,7 +2542,7 @@ export default function Page() {
                   <div className="sequence-footer">
                     <Shield size={15} />
                     <span>Technical Total</span>
-                    <b>{canViewPoints && (displayed?.total !== undefined || (practiceScoring && current)) ? fmt(displayed?.total ?? 0) : "***"}</b>
+                    <b>{canViewTechnicalScoringValues && (displayed?.total !== undefined || (practiceScoring && current)) ? fmt(displayed?.total ?? 0) : "***"}</b>
                   </div>
                   <label className="sequence-persistence checkbox">
                     <input type="checkbox" role="switch" checked={persistentTrickInput} onChange={(event) => setPersistentTrickInput(event.target.checked)} />
@@ -2695,7 +2599,7 @@ export default function Page() {
                               >
                                 <span className="control-selection">
                                   <span className="control-label">{type} <b>{dim}</b></span>
-                                  {canViewPoints && state.scoringRules && (
+                                  {canViewTechnicalScoringValues && state.scoringRules && (
                                     <small className="control-point-value">
                                       {fmt(state.scoringRules.bases[type]?.[dim])} pts
                                     </small>
@@ -2738,7 +2642,7 @@ export default function Page() {
                             onClick={() => setLevel(n)}
                           >
                             L{n}
-                            {canViewPoints && state.scoringRules && (
+                            {canViewTechnicalScoringValues && state.scoringRules && (
                               <small className="control-point-value">×{fmt(state.scoringRules.levels[String(n)])}</small>
                             )}
                           </button>
@@ -2762,7 +2666,7 @@ export default function Page() {
                             onClick={() => toggleFeature(f)}
                           >
                             {f}
-                            {canViewPoints && state.scoringRules && (
+                            {canViewTechnicalScoringValues && state.scoringRules && (
                               <small className="control-point-value">×{fmt(state.scoringRules.features[f])}</small>
                             )}
                           </button>
@@ -2784,7 +2688,7 @@ export default function Page() {
                             onClick={() => setExecution(option)}
                           >
                             <span>{executionControlLabels[option]}</span>
-                            {canViewPoints && state.scoringRules && (
+                            {canViewTechnicalScoringValues && state.scoringRules && (
                               <small className="control-point-value">×{fmt(state.scoringRules.executions[option])}</small>
                             )}
                           </button>
@@ -2810,7 +2714,7 @@ export default function Page() {
                         >
                           <span className="control-selection">
                             <span>{technicalEventLabel(d)}</span>
-                            {canViewPoints && state.scoringRules && (
+                            {canViewTechnicalScoringValues && state.scoringRules && (
                               <small className="control-point-value">{fmt(state.scoringRules.deductions[d])}</small>
                             )}
                           </span>
@@ -3158,7 +3062,7 @@ export default function Page() {
                 ))}
               </div>
             ) : (
-              <p className="masked-points-note" role="status">Unlock Admin and turn on Show Points to view or export numeric results.</p>
+              <p className="masked-points-note" role="status">Turn on Show Points to view or export numeric results.</p>
             )}
             {resultsDivision ? (
               <div className="table-scroll results-table-scroll">
@@ -3263,7 +3167,7 @@ export default function Page() {
               ])}
             </div>}
             {reviewNotesError && <p className="error" role="alert">Notes could not be loaded: {reviewNotesError}</p>}
-            {!canViewPoints && <p className="masked-points-note" role="status">Score values and exports are hidden until Admin is unlocked and Show Points is on.</p>}
+            {!canViewPoints && <p className="masked-points-note" role="status">Turn on Show Points to view score values and exports.</p>}
             {detailsCompetitor ? (
               <div className="score-details-content">
                 <div className="details-competitor-heading">
@@ -3360,7 +3264,7 @@ export default function Page() {
                         const older = await api(
                           `audit?before=${state.audit![state.audit!.length - 1].id}`,
                           undefined,
-                          adminUnlockToken ? { adminUnlockToken, showPoints: true } : undefined,
+                          showPoints ? { showPoints: true } : undefined,
                         );
                         if (!older.length) {
                           setNotice("No earlier audit records.");
@@ -3403,69 +3307,6 @@ export default function Page() {
               </>
             )}
           </section>
-        )}
-        {tab === "Admin" && (
-          !adminUnlocked ? (
-            <section className="panel admin-password-panel">
-              <div className="panel-heading">
-                <h3>Admin Access</h3>
-              </div>
-              <p>Unlock Admin to control score visibility across your authorized tabs.</p>
-              <form onSubmit={verifyAdminPassword}>
-                <label>
-                  Admin password
-                  <PasswordField
-                    autoComplete="current-password"
-                    required
-                    value={adminPassword}
-                    onChange={(e) => setAdminPassword(e.target.value)}
-                  />
-                </label>
-                {adminPasswordError && (
-                  <p className="error" role="alert">
-                    {adminPasswordError}
-                  </p>
-                )}
-                <button className="primary" disabled={adminPasswordBusy}>
-                  {adminPasswordBusy ? "Checking…" : "Unlock Admin Tab"}
-                  <ArrowRight size={16} />
-                </button>
-              </form>
-            </section>
-          ) : (
-          <section className="panel admin-session-panel">
-            <div className="panel-heading">
-              <div>
-                <h3>Admin Access</h3>
-                <p className="muted admin-points-help">Unlock stays active as you move between tabs and resets after reload.</p>
-              </div>
-              <button
-                onClick={lockAdmin}
-              >
-                <Lock size={14} /> Lock Admin Tab
-              </button>
-            </div>
-            <div className="admin-points-toggle-row">
-              <div>
-                <b>Show Points</b>
-                <span className="muted">{showPoints
-                  ? "Your permitted score data is visible across this session."
-                  : profile?.role === "performance_judge"
-                    ? "Your Performance scores stay visible; other point values stay masked."
-                    : "Point values and totals stay masked until enabled."}</span>
-              </div>
-              <button
-                type="button"
-                className={`admin-points-toggle ${showPoints ? "enabled" : ""}`}
-                role="switch"
-                aria-checked={showPoints}
-                onClick={() => void toggleShowPoints()}
-              >
-                {showPoints ? "Hide Points" : "Show Points"}
-              </button>
-            </div>
-          </section>
-          )
         )}
         {tab === "Server Access Control" && server && (
           <div className="organizer">
@@ -3702,30 +3543,11 @@ export default function Page() {
                 })}
               </div>
             </section>
-            <section className="panel records admin-tab-password-panel">
-              <div className="panel-heading">
-                <h3><Shield size={17} /> Shared Admin Tab Password</h3>
-                <span className="pill">Administrators only</span>
-              </div>
-              <form className="admin-tab-password-form" onSubmit={changeAdminTabPassword}>
-                <label>
-                  New shared password
-                  <PasswordField autoComplete="new-password" minLength={6} maxLength={256} required value={newAdminTabPassword} onChange={(e) => setNewAdminTabPassword(e.target.value)} />
-                </label>
-                <label>
-                  Confirm new password
-                  <PasswordField autoComplete="new-password" minLength={6} maxLength={256} required value={confirmAdminTabPassword} onChange={(e) => setConfirmAdminTabPassword(e.target.value)} />
-                </label>
-                {adminTabPasswordMessage && <p className="admin-tab-password-message muted" role="status">{adminTabPasswordMessage}</p>}
-                <button className="primary">Update Shared Password <ArrowRight size={16} /></button>
-              </form>
-            </section>
             {resultsAuthorized && !demo && <PerformanceHandbookEditor key={profile?.id} />}
-            {canManageScoringConfig && adminUnlocked && showPoints && adminUnlockToken ? (
+            {canManageScoringConfig && showPoints && state?.pointAccess ? (
               <details className="technical-point-config-details">
                 <summary>Technical Point Configuration</summary>
                 <TechnicalPointConfiguration
-                  adminUnlockToken={adminUnlockToken}
                   queuedActions={workspace?.queue.length ?? 0}
                   oldestQueuedRevision={oldestQueuedConfigRevision}
                   onSaved={() => {

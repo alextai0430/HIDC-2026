@@ -1,13 +1,13 @@
 import { identity, failure } from "@/lib/server";
-import { canManage } from "@/lib/access";
+import { canViewOrganizerResults } from "@/lib/access";
 import { sanitizeAuditRows } from "@/lib/audit";
-import { requestHasPointAccess } from "@/lib/admin-unlock";
+import { requestHasPointAccess } from "@/lib/point-visibility";
 export async function GET(req: Request) {
   try {
     const { client, profile } = await identity(req);
-    if (!canManage(profile)) throw new Error("Administrator access required");
-    if (!requestHasPointAccess(req, profile.id))
-      throw new Error("Unlock Admin and turn on Show points to view score audit data.");
+    if (!canViewOrganizerResults(profile)) throw new Error("Organizer results access required");
+    if (!requestHasPointAccess(req))
+      throw new Error("Turn on Show Points to view score audit data.");
     const before = new URL(req.url).searchParams.get("before");
     if (!before || !/^\d+$/.test(before))
       throw new Error("Invalid audit cursor");

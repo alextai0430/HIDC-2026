@@ -7,11 +7,6 @@ import ts from "typescript";
 import * as access from "../lib/access";
 import { sanitizeAuditRows } from "../lib/audit";
 import * as handbookAccess from "../lib/handbook-access";
-import { hashAdminTabPassword } from "../lib/admin-password";
-import {
-  createAdminUnlockToken,
-  hasValidAdminUnlock,
-} from "../lib/admin-unlock";
 import {
   sanitizeWorkspace,
   applyLocal,
@@ -257,7 +252,7 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
   assert.deepEqual(offBody.competitors, []);
   assert.deepEqual(offBody.submissions, []);
   assert.equal(offBody.scoringRules, undefined);
-  assert.deepEqual(offBody.review, body.review);
+  assert.deepEqual(offBody.review, { competitors: [], assignments: [], submissions: [], rankings: [] });
   const unassigned = await route("practice", { ...judge, id: crypto.randomUUID() }, client).GET(new Request("http://localhost/api/practice"));
   assert.deepEqual((await unassigned.json()).review, { competitors: [], assignments: [], submissions: [], rankings: [] });
   const adminReview = await route("practice", alex, client).GET(new Request("http://localhost/api/practice"));
@@ -277,6 +272,17 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
   const inactiveBody = await inactive.json();
   assert.equal(inactiveBody.submissions[0].events[0].value, undefined);
   assert.equal(inactiveBody.submissions[0].total, undefined);
+
+  tables.competition_mode[0].practice = true;
+  tables.division_judges.push({ division: "Assigned", user_id: alex.id, slot: 3, scoring_type: "technical" });
+  tables.practice_submissions.push({ competitor_id: competitor.id, slot: 3, user_id: alex.id, scoring_type: "technical", performance: [], events: [{ id: "alex-trick", trick: "T 2D", level: 1, features: [], execution: "E0", at: "" }], finished: false });
+  const assignedOrganizerJudge = await route("practice", alex, client).GET(new Request("http://localhost/api/practice"));
+  const assignedBody = await assignedOrganizerJudge.json();
+  assert.deepEqual(assignedBody.scoringRules, DEFAULT_SCORING_RULES, "an organizer assigned as a technical judge still gets scoring controls without revealing other judges' values");
+  const ownPracticeScore = assignedBody.review.submissions.find((saved: any) => saved.user_id === alex.id);
+  const peerPracticeScore = assignedBody.review.submissions.find((saved: any) => saved.user_id === other.id && saved.scoring_type === "performance");
+  assert.equal(ownPracticeScore.total, DEFAULT_SCORING_RULES.bases.T["2D"]);
+  assert.equal(peerPracticeScore.total, undefined, "the global Show Points toggle still masks other judges' practice values for organizers");
 });
 
 test("organizer accounts manage the event while division assignments grant scoring", async () => {
@@ -302,126 +308,6 @@ test("organizer accounts manage the event while division assignments grant scori
   }
   assert.equal(access.canManage({ ...alex, role: "technical_judge", is_admin: undefined }), false);
   assert.equal(access.canManage({ ...alex, active: false }), false);
-});
-
-test("Admin score-view password is checked server-side for every signed-in account", async () => {
-  const previous = process.env.ADMIN_VIEW_PASSWORD;
-  const previousSigningSecret = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  process.env.ADMIN_VIEW_PASSWORD = "ndladm";
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "unit-test-signing-secret-0123456789abcdef";
-  try {
-    for (const profile of [...judges, alex, organizer]) {
-      const tables: string[] = [];
-      const query: any = {
-        select: () => query,
-        eq: () => query,
-        order: () => query,
-        limit: () => query,
-        maybeSingle: async () => ({ data: null, error: null }),
-      };
-      const handlers = route("verify-admin", profile, {
-        from: (table: string) => {
-          tables.push(table);
-          return query;
-        },
-      });
-      assert.equal(
-        (await handlers.POST(request({ password: "wrong" }))).status,
-        401,
-      );
-      tables.length = 0;
-      const authorized = await handlers.POST(request({ password: "ndladm" }));
-      assert.equal(authorized.status, 200);
-      assert.deepEqual(tables, ["audit"], "Admin unlock does not query the competitor roster");
-      const { unlockToken } = await authorized.json();
-      assert.equal(hasValidAdminUnlock(unlockToken, profile.id), true);
-      assert.equal(
-        hasValidAdminUnlock(
-          unlockToken,
-          profile.id === organizer.id ? alex.id : organizer.id,
-        ),
-        false,
-      );
-    }
-    const hashed = hashAdminTabPassword("changed-shared-password");
-    const query: any = {
-      select: () => query,
-      eq: () => query,
-      order: () => query,
-      limit: () => query,
-      maybeSingle: async () => ({
-        data: { next: { password_hash: hashed } },
-        error: null,
-      }),
-    };
-    const verify = route("verify-admin", judges[0], {
-      from: () => query,
-    }).POST;
-    assert.equal(
-      (await verify(request({ password: "ndladm" }))).status,
-      401,
-    );
-    assert.equal(
-      (await verify(request({ password: "changed-shared-password" }))).status,
-      200,
-    );
-  } finally {
-    if (previous === undefined) delete process.env.ADMIN_VIEW_PASSWORD;
-    else process.env.ADMIN_VIEW_PASSWORD = previous;
-    if (previousSigningSecret === undefined)
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    else process.env.SUPABASE_SERVICE_ROLE_KEY = previousSigningSecret;
-  }
-});
-
-test("Admin unlock authentication failures are explicit JSON 401 responses", async () => {
-  const handlers = load("app/api/verify-admin/route.ts", {
-    "@/lib/server": {
-      ...server,
-      identity: async () => { throw new Error("Sign in required"); },
-    },
-  });
-  const response = await handlers.POST(request({ password: "ndladm" }));
-  assert.equal(response.status, 401);
-  assert.match(response.headers.get("content-type") ?? "", /application\/json/);
-  assert.deepEqual(await response.json(), { error: "Sign in required" });
-});
-
-test("Admin unlock tokens are signed, profile-bound, and expire after the page-session window", () => {
-  const previousSigningSecret = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "unit-test-signing-secret-0123456789abcdef";
-  try {
-    const token = createAdminUnlockToken(alex.id);
-    assert.equal(hasValidAdminUnlock(token, alex.id), true);
-    assert.equal(hasValidAdminUnlock(token, organizer.id), false);
-    assert.equal(hasValidAdminUnlock(`${token}x`, alex.id), false);
-  } finally {
-    if (previousSigningSecret === undefined)
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    else process.env.SUPABASE_SERVICE_ROLE_KEY = previousSigningSecret;
-  }
-});
-
-test("only administrators can change the shared Admin-tab password", async () => {
-  for (const actor of [alex, organizer]) {
-    let saved: any;
-    const response = await route("admin-tab-password", actor, {
-      from: () => ({
-        insert: async (row: unknown) => {
-          saved = row;
-          return { error: null };
-        },
-      }),
-    }).POST(request({ password: "changed-shared-password" }));
-    assert.equal(response.status, 200);
-    assert.equal(saved.user_id, actor.id);
-    assert.equal(saved.action, "admin_tab_password_change");
-    assert.notEqual(saved.next.password_hash, "changed-shared-password");
-  }
-  const blocked = await route("admin-tab-password", judges[0], {}).POST(
-    request({ password: "changed-shared-password" }),
-  );
-  assert.equal(blocked.status, 400);
 });
 
 test("admin password hashes are omitted from audit responses", () => {
@@ -800,7 +686,7 @@ test("the alexandertai and organizer accounts cannot be edited or deleted in Ser
   }
 });
 
-test("state endpoint masks score data until unlock and only returns own judge points or global admin points", async () => {
+test("state endpoint shows own scoring values to judges and all protected results only while Show Points is on", async () => {
   const competitor = {
     id: crypto.randomUUID(),
     name: "Test",
@@ -934,18 +820,25 @@ test("state endpoint masks score data until unlock and only returns own judge po
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     const hiddenBody = await response.json();
     assert.equal(hiddenBody.pointAccess, false);
-    assert.equal(hiddenBody.scoringRules, undefined, "configured technical values stay out of masked state responses");
+    const assignedTechnicalViewer = p.role === "technical_judge" ||
+      ((p.role === "organizer" || p.role === "server_admin") && scoringProfiles.some(row => row.id === p.id && row.role !== "performance_judge"));
+    assert.deepEqual(hiddenBody.scoringRules, assignedTechnicalViewer ? liveRules : undefined,
+      "only assigned Technical Judges receive configured values while points remain masked for other roles");
     for (const submission of hiddenBody.submissions) {
       const ownPerformance = p.role === "performance_judge" &&
         submission.user_id === p.id && submission.scoring_type === "performance";
+      const ownTechnical = assignedTechnicalViewer && submission.user_id === p.id && submission.scoring_type === "technical";
       if (ownPerformance) {
         assert.equal(submission.total, 30, "Performance judges receive their own total without Admin access");
         assert.deepEqual(submission.performance, [5, 5, 5, 5, 5, 5], "Performance judges receive their six own categories");
+      } else if (ownTechnical) {
+        assert.equal(submission.total, 9, "Technical Judges receive their own total without Admin access");
+        assert.equal(submission.events[0].value, 9, "Technical Judges receive their own calculated event values");
       } else {
         assert.equal(submission.total, undefined);
         assert.deepEqual(submission.performance, []);
+        assert.equal(submission.events[0].value, undefined, "other technical event points remain masked");
       }
-      assert.equal(submission.events[0].value, undefined, "technical event points remain masked");
     }
     assert.equal(hiddenBody.personal, undefined, "judge ranking summaries are never returned by the state API");
     if (access.isAdministrator(p)) {
@@ -978,35 +871,39 @@ test("state endpoint masks score data until unlock and only returns own judge po
       assert.equal(hiddenBody.profile.password_hash, undefined);
     }
 
-    const unlockToken = createAdminUnlockToken(p.id);
-    const unlockedButHidden = await route("state", p, client).GET(
+    const hiddenStateResponse = await route("state", p, client).GET(
       new Request("http://localhost/api/state", {
-        headers: { "x-hidc-admin-unlock": unlockToken },
+        headers: {},
       }),
     );
-    assert.equal(unlockedButHidden.status, 200);
-    const stillHidden = await unlockedButHidden.json();
-    assert.equal(stillHidden.pointAccess, false, "Admin unlock alone must not reveal points");
-    assert.equal(stillHidden.scoringRules, undefined, "Admin unlock without Show Points does not reveal configured values");
+    assert.equal(hiddenStateResponse.status, 200);
+    const stillHidden = await hiddenStateResponse.json();
+    assert.equal(stillHidden.pointAccess, false, "points are hidden until the protected viewer turns them on");
+    assert.deepEqual(stillHidden.scoringRules, assignedTechnicalViewer ? liveRules : undefined,
+      "Technical Judges retain scoring values while other roles still require Show Points");
     for (const saved of stillHidden.submissions) {
       const ownPerformance = p.role === "performance_judge" &&
         saved.user_id === p.id && saved.scoring_type === "performance";
-      assert.equal(saved.total, ownPerformance ? 30 : undefined);
+      const ownTechnical = assignedTechnicalViewer && saved.user_id === p.id && saved.scoring_type === "technical";
+      assert.equal(saved.total, ownPerformance ? 30 : ownTechnical ? 9 : undefined);
       assert.deepEqual(saved.performance, ownPerformance ? [5, 5, 5, 5, 5, 5] : []);
-      assert.equal(saved.events[0].value, undefined);
+      assert.equal(saved.events[0].value, ownTechnical ? 9 : undefined);
     }
     const unlocked = await route("state", p, client).GET(
       new Request("http://localhost/api/state", {
-        headers: { "x-hidc-admin-unlock": unlockToken, "x-hidc-show-points": "1" },
+        headers: { "x-hidc-show-points": "1" },
       }),
     );
     assert.equal(unlocked.status, 200);
     const visibleBody = await unlocked.json();
-    assert.equal(visibleBody.pointAccess, true);
-    assert.deepEqual(visibleBody.scoringRules, liveRules, "valid Admin + Show Points access returns configuration for scoring controls");
+    assert.equal(visibleBody.pointAccess, access.canViewOrganizerResults(p));
+    assert.deepEqual(visibleBody.scoringRules, assignedTechnicalViewer || access.canViewOrganizerResults(p) ? liveRules : undefined,
+      "technical judges need scoring values, and protected viewers can enable global point visibility");
     for (const saved of visibleBody.submissions.filter((row: any) => row.scoring_type === "technical")) {
-      assert.equal(saved.total, 9);
-      assert.equal(saved.events[0].value, 9);
+      const authorizedOwnTechnical = saved.user_id === p.id && assignedTechnicalViewer;
+      const authorizedOrganizer = access.canViewOrganizerResults(p);
+      assert.equal(saved.total, authorizedOwnTechnical || authorizedOrganizer ? 9 : undefined);
+      assert.equal(saved.events[0].value, authorizedOwnTechnical || authorizedOrganizer ? 9 : undefined);
     }
     const ownExport = personalScoreExportRows(p, visibleBody.submissions, [competitor], true);
     if (p.role === "technical_judge" && ownExport.length > 0) {
@@ -1017,11 +914,13 @@ test("state endpoint masks score data until unlock and only returns own judge po
     }
     if (access.isAdministrator(p)) {
       assert.equal(visibleBody.submissions.length, 5);
-      assert.equal(visibleBody.submissions[0].total, 9);
       if (access.canViewOrganizerResults(p)) {
+        assert.equal(visibleBody.submissions[0].total, 9);
         assert.equal(visibleBody.rankings.length, 2);
         assert.equal(visibleBody.rankings[0].technical[0], 9);
       } else {
+        assert.equal(visibleBody.submissions[0].total, undefined,
+          "server admins outside the protected allowlist cannot enable organizer score visibility");
         assert.equal(visibleBody.rankings, undefined, "other administrator accounts cannot fetch organizer-only rankings");
       }
       assert.equal(visibleBody.audit.length, 1);
@@ -1029,7 +928,7 @@ test("state endpoint masks score data until unlock and only returns own judge po
       assert.equal(visibleBody.submissions.length, 1);
       assert.equal(visibleBody.submissions[0].user_id, p.id);
       assert.equal(visibleBody.submissions[0].total, p.role === "technical_judge" ? 9 : 30);
-      assert.equal(visibleBody.submissions[0].events[0].value, 9);
+      assert.equal(visibleBody.submissions[0].events[0].value, p.role === "technical_judge" ? 9 : undefined);
       assert.equal(visibleBody.rankings, undefined);
       assert.equal(visibleBody.personal, undefined);
       assert.equal(visibleBody.audit, undefined);
@@ -1042,7 +941,7 @@ test("state endpoint masks score data until unlock and only returns own judge po
   }
 });
 
-test("technical point configuration requires the allowlist and active Admin unlock, then previews before updating", async () => {
+test("technical point configuration requires the allowlist and Show Points, then previews before updating", async () => {
   const originalSecret = process.env.SUPABASE_SERVICE_ROLE_KEY;
   process.env.SUPABASE_SERVICE_ROLE_KEY = "unit-test-signing-secret-0123456789abcdef";
   try {
@@ -1129,16 +1028,13 @@ test("technical point configuration requires the allowlist and active Admin unlo
     const handlers = route("scoring-configuration", alex, client);
     const withoutUnlock = await handlers.GET(new Request("http://localhost/api/scoring-configuration"));
     assert.equal(withoutUnlock.status, 403);
-    const unlockOnly = await handlers.GET(new Request("http://localhost/api/scoring-configuration", {
-      headers: { "x-hidc-admin-unlock": createAdminUnlockToken(alex.id) },
-    }));
-    assert.equal(unlockOnly.status, 403, "configuration values require Show Points as well as Admin unlock");
+    const hidden = await handlers.GET(new Request("http://localhost/api/scoring-configuration"));
+    assert.equal(hidden.status, 403, "configuration values remain hidden when Show Points is off");
 
     for (const account of [alex, organizer]) {
-      const token = createAdminUnlockToken(account.id);
       const response = await route("scoring-configuration", account, client).GET(
         new Request("http://localhost/api/scoring-configuration", {
-          headers: { "x-hidc-admin-unlock": token, "x-hidc-show-points": "1" },
+          headers: { "x-hidc-show-points": "1" },
         }),
       );
       assert.equal(response.status, 200);
@@ -1147,22 +1043,20 @@ test("technical point configuration requires the allowlist and active Admin unlo
       assert.deepEqual(body.previousRevisions, []);
     }
     for (const account of [...judges, { ...alex, username: "serverjudge1", role: "server_admin" as const }]) {
-      const token = createAdminUnlockToken(account.id);
       const response = await route("scoring-configuration", account, client).GET(
         new Request("http://localhost/api/scoring-configuration", {
-          headers: { "x-hidc-admin-unlock": token, "x-hidc-show-points": "1" },
+          headers: { "x-hidc-show-points": "1" },
         }),
       );
       assert.equal(response.status, 403);
     }
 
-    const token = createAdminUnlockToken(alex.id);
     const rules = structuredClone(DEFAULT_SCORING_RULES);
     rules.bases.T["1D"] = 3;
     const previewResponse = await route("scoring-configuration", alex, client).POST(
       new Request("http://localhost/api/scoring-configuration", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-hidc-admin-unlock": token, "x-hidc-show-points": "1" },
+        headers: { "content-type": "application/json", "x-hidc-show-points": "1" },
         body: JSON.stringify({ action: "preview", expectedRevision: 1, rules }),
       }),
     );
@@ -1180,7 +1074,7 @@ test("technical point configuration requires the allowlist and active Admin unlo
     const missingConfirmation = await route("scoring-configuration", alex, client).POST(
       new Request("http://localhost/api/scoring-configuration", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-hidc-admin-unlock": token, "x-hidc-show-points": "1" },
+        headers: { "content-type": "application/json", "x-hidc-show-points": "1" },
         body: JSON.stringify({
           action: "update",
           expectedRevision: 1,
@@ -1197,7 +1091,7 @@ test("technical point configuration requires the allowlist and active Admin unlo
     const confirmed = await route("scoring-configuration", alex, client).POST(
       new Request("http://localhost/api/scoring-configuration", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-hidc-admin-unlock": token, "x-hidc-show-points": "1" },
+        headers: { "content-type": "application/json", "x-hidc-show-points": "1" },
         body: JSON.stringify({
           action: "update",
           expectedRevision: 1,
@@ -1214,7 +1108,7 @@ test("technical point configuration requires the allowlist and active Admin unlo
     assert.deepEqual(submission.events, [savedEvent], "rule changes preserve score selections and timestamps");
     const restoredHistory = await route("scoring-configuration", alex, client).GET(
       new Request("http://localhost/api/scoring-configuration", {
-        headers: { "x-hidc-admin-unlock": token, "x-hidc-show-points": "1" },
+        headers: { "x-hidc-show-points": "1" },
       }),
     );
     assert.equal(restoredHistory.status, 200);
@@ -1222,16 +1116,6 @@ test("technical point configuration requires the allowlist and active Admin unlo
   } finally {
     if (originalSecret === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     else process.env.SUPABASE_SERVICE_ROLE_KEY = originalSecret;
-  }
-});
-
-test("disabled unlock cannot turn a judge into a global administrator", async () => {
-  for (const judge of judges) {
-    const response = await route("unlock", judge, {}).POST(
-      request({ password: "anything" }),
-    );
-    assert.equal(response.status, 403);
-    assert.equal(access.canManage(judge), false);
   }
 });
 
@@ -1299,7 +1183,7 @@ test("detail and export scopes exclude other judges and numeric values for ordin
   );
 });
 
-test("performance points stay masked until Admin unlock and Show Points are both active", () => {
+test("performance judges always receive their own points; protected viewers need Show Points for everyone else's", () => {
   const competitor = {
     id: crypto.randomUUID(), name: "One", division: "Individual Open", position: 1,
     status: "locked" as const, archived: false, dq: false,
@@ -1327,7 +1211,7 @@ test("performance points stay masked until Admin unlock and Show Points are both
   assert.equal(detailExportRows(judge, visible, [competitor])[0].Judge, `Judge ${judge.slot}`);
 });
 
-test("state response exposes only a Performance Judge's own Performance numbers while locked", () => {
+test("masked state exposes each judge's own scoring values, but not another judge's values", () => {
   const judge = judges[2];
   const own: Submission = {
     id: "own-performance", competitor_id: "c1", user_id: judge.id, slot: 4,
@@ -1350,6 +1234,14 @@ test("state response exposes only a Performance Judge's own Performance numbers 
   assert.deepEqual(technicalState.performance, []);
   assert.equal(technicalState.total, undefined);
   assert.equal(technicalState.events[0].value, undefined);
+  const technicalJudge = judges[0];
+  const ownTechnical = { ...technical, user_id: technicalJudge.id };
+  const visibleTechnical = stateSubmissionForProfile(technicalJudge, ownTechnical, false, DEFAULT_SCORING_RULES, true);
+  assert.equal(visibleTechnical.total, 0.1);
+  assert.equal(visibleTechnical.events[0].value, 0.1);
+  const hiddenTechnical = stateSubmissionForProfile(technicalJudge, { ...technical, user_id: judges[1].id }, false, DEFAULT_SCORING_RULES, true);
+  assert.equal(hiddenTechnical.total, undefined);
+  assert.equal(hiddenTechnical.events[0].value, undefined);
   const organizerOwn = { ...own, user_id: alex.id };
   assert.deepEqual(stateSubmissionForProfile(alex, organizerOwn, false, DEFAULT_SCORING_RULES).performance, own.performance);
   assert.deepEqual(stateSubmissionForProfile(alex, other, false, DEFAULT_SCORING_RULES).performance, []);

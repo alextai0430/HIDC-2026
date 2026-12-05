@@ -183,9 +183,9 @@ export type Snapshot = {
     user_id: string;
     scoring_type?: "technical" | "performance";
   }[];
-  // True only when the server accepted this page's in-memory Admin unlock token.
+  // True only when an allowlisted organizer requested visible score values.
   pointAccess?: boolean;
-  // Sent only by /api/state when this request has valid Admin + Show Points access.
+  // Sent only by /api/state for assigned technical judges or organizers with Show Points on.
   scoringRules?: ScoringRules;
   // Safe non-numeric version metadata; used to flag stale offline queues.
   scoringConfigRevision?: number;

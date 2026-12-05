@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { identity, failure, HttpError } from "@/lib/server";
 import { canViewOrganizerResults } from "@/lib/access";
-import { requestHasPointAccess } from "@/lib/admin-unlock";
+import { requestHasPointAccess } from "@/lib/point-visibility";
 import { loadScoringConfiguration } from "@/lib/scoring-config";
 import { stateSubmissionForProfile } from "@/lib/scoped";
 import { rankGlobal, total } from "@/lib/scoring";
@@ -12,14 +12,14 @@ export async function GET(req: Request) {
   try {
     const { client, profile } = await identity(req);
     const review = canViewOrganizerResults(profile);
-    const points = requestHasPointAccess(req, profile.id);
+    const points = review && requestHasPointAccess(req);
     const mode = await client.from("competition_mode").select("practice,revision").single();
     if (mode.error) throw mode.error;
     const assignmentsResult = await client.from("division_judges").select("division,slot,user_id,scoring_type");
     if (assignmentsResult.error) throw assignmentsResult.error;
     const assignments = (assignmentsResult.data ?? []) as NonNullable<Snapshot["assignments"]>;
     const ownAssignments = assignments.filter(a => a.user_id === profile.id);
-    const practicePoints = mode.data.practice && (review || ownAssignments.length > 0);
+    const practicePoints = mode.data.practice && ownAssignments.length > 0;
     const competitorResult = await client.from("competitors").select("*").eq("archived", false).order("position");
     if (competitorResult.error) throw competitorResult.error;
     const competitors = (competitorResult.data as Competitor[]).filter(c => review || ownAssignments.some(a => a.division === c.division)).map(c => ({ ...c, dq: false, status: "upcoming" as const }));
@@ -35,8 +35,21 @@ export async function GET(req: Request) {
     if (notes.error) throw notes.error;
     const submissions = (saved.data as Submission[]).filter(s => competitors.some(c => c.id === s.competitor_id));
     const reviewAssignments = assignments.filter(a => review || ownAssignments.some(own => own.division === a.division));
-    const reviewSubmissions = submissions.map(s => {
-      const visible = stateSubmissionForProfile(profile, s, true, config.rules);
+    const shapePracticeSubmission = (submission: Submission) => {
+      const competitor = competitors.find(c => c.id === submission.competitor_id);
+      const ownAssignedSubmission = mode.data.practice && submission.user_id === profile.id &&
+        !!competitor && ownAssignments.some(a => a.division === competitor.division && a.scoring_type === submission.scoring_type);
+      const visible = stateSubmissionForProfile(
+        profile,
+        submission,
+        points || (mode.data.practice && !review) || ownAssignedSubmission,
+        config.rules,
+        ownAssignedSubmission && submission.scoring_type === "technical",
+      );
+      return visible;
+    };
+    const reviewSubmissions = (review || mode.data.practice ? submissions : []).map(s => {
+      const visible = shapePracticeSubmission(s);
       if (!review && s.user_id !== profile.id && visible.team_score && "notes" in visible.team_score) {
         return { ...visible, team_score: { ...visible.team_score, notes: "" } };
       }
@@ -47,8 +60,13 @@ export async function GET(req: Request) {
       ...mode.data, viewerId: profile.id, competitors: review || mode.data.practice ? competitors : competitors.filter(c => submissions.some(s => s.competitor_id === c.id && s.user_id === profile.id)), assignments: review ? assignments : ownAssignments,
       practiceTotals: peerReview && mode.data.practice ? submissions.map(s => ({ competitor_id: s.competitor_id, slot: s.slot, scoring_type: s.scoring_type, total: total(s, config.rules) })) : [],
       practiceResults: peerReview && mode.data.practice ? reviewRankings.map(r => ({ competitor_id: r.competitor.id, rank: r.rank, final: r.final })) : [],
-      review: { competitors, assignments: reviewAssignments, submissions: reviewSubmissions, rankings: reviewRankings },
-      submissions: submissions.filter(s => review || s.user_id === profile.id).map(s => stateSubmissionForProfile(profile, s, points || practicePoints, config.rules)),
+      review: {
+        competitors: review || mode.data.practice ? competitors : [],
+        assignments: review || mode.data.practice ? reviewAssignments : [],
+        submissions: reviewSubmissions,
+        rankings: review ? points ? reviewRankings : [] : mode.data.practice ? reviewRankings : [],
+      },
+      submissions: submissions.filter(s => review || s.user_id === profile.id).map(shapePracticeSubmission),
       rankings: review && points ? reviewRankings : [],
       feedback: notes.data, pointAccess: points,
       ...(points || practicePoints ? { scoringRules: config.rules } : {}),

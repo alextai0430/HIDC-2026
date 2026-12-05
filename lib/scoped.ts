@@ -18,22 +18,23 @@ export function isPerformanceSubmission(submission: Submission) {
 }
 
 // Performance judges may see only their own live Performance score. Score
-// Details and exports keep their separate Admin/Show Points masking rules.
+// Detailed results and exports remain protected by the organizer Show Points setting.
 export function canViewOwnPerformancePoints(profile: Profile, submission: Submission) {
   return (profile.role === "performance_judge" || canViewOrganizerResults(profile)) &&
     submission.user_id === profile.id && isPerformanceSubmission(submission);
 }
 
 /**
- * Shape a submission for the authenticated state response. A Performance Judge
- * may see only their own six category values and total; all other score values
- * still require the Admin unlock and Show Points session flag.
+ * Shape a submission for the authenticated state response. Performance Judges
+ * may see their own category values; Technical Judges may see their own
+ * Technical values for scoring. Other numeric values require organizer Show Points access.
  */
 export function stateSubmissionForProfile(
   profile: Profile,
   submission: Submission,
   revealPoints: boolean,
   rules: ScoringRules,
+  revealOwnTechnicalPoints = false,
 ): Submission {
   if (revealPoints) {
     const raw = total(submission, rules);
@@ -55,12 +56,15 @@ export function stateSubmissionForProfile(
   }
 
   const ownPerformance = canViewOwnPerformancePoints(profile, submission);
+  const ownTechnical = revealOwnTechnicalPoints && submission.user_id === profile.id && submission.scoring_type === "technical";
   const ownTeam = submission.user_id === profile.id && submission.scoring_type === "technical";
   return {
     ...submission,
     performance: ownPerformance ? submission.performance : [],
-    events: submission.events.map(({ value: _value, ...event }) => event),
-    total: ownPerformance ? total(submission, rules) : undefined,
+    events: ownTechnical
+      ? submission.events.map((event) => ({ ...event, value: eventScore(event, rules) }))
+      : submission.events.map(({ value: _value, ...event }) => event),
+    total: ownPerformance || ownTechnical ? total(submission, rules) : undefined,
     team_score: ownTeam ? submission.team_score : undefined,
     score_maximum: ownPerformance || ownTeam ? submissionMaximum(submission) : undefined,
     normalized_percentage: undefined,
