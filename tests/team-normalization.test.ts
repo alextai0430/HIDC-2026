@@ -125,7 +125,10 @@ test("Practice displays judge statistics before the entire panel submits, withou
   const rows = [
     { ...submissions[0], team_score: team(25, 25) },
     { ...submissions[0], id: "second-t1", competitor_id: "second", team_score: team(35, 35) },
-    submissions[2],
+    { ...submissions[2], performance: Array(6).fill(4) },
+    { ...submissions[2], id: "second-p1", competitor_id: "second", performance: Array(6).fill(3) },
+    { ...submissions[3], performance: Array(6).fill(2) },
+    { ...submissions[3], id: "second-p2", competitor_id: "second", performance: Array(6).fill(1) },
   ];
   const result = rankGlobal(competitors, rows, rules, assignments, undefined, true);
   const first = result.find(r => r.competitor.id === competitor.id)!;
@@ -133,8 +136,17 @@ test("Practice displays judge statistics before the entire panel submits, withou
   assert.equal(first.final, null);
   assert.equal(first.technicalStandardization![0]!.count, 2);
   assert.ok(Math.abs(first.technicalStandardization![0]!.z! + 1) < 1e-12);
-  assert.equal(first.performanceStandardization![0]!.count, 1);
-  assert.equal(first.performanceStandardization![0]!.z, null);
-  assert.equal(first.performanceStandardization![0]!.adjusted, 0.8);
+  assert.equal(first.performanceStandardization![0]!.count, 2);
+  assert.ok(Math.abs(first.performanceStandardization![0]!.adjusted - first.performanceStandardization![1]!.adjusted) < 1e-12);
+  assert.ok(Math.abs(first.performanceStandardization![0]!.adjusted - 0.6) < 1e-12);
+  const performanceJudges = assignments.filter(judge => judge.scoring_type === "performance").map(judge => ({ ...judge, roster_order: judge.slot }));
+  const details = scoreDetailsExportContent([{
+    competitor,
+    judgeRows: scoreDetailsForCompetitor(competitor.id, performanceJudges, rows.filter(row => row.competitor_id === competitor.id && row.scoring_type === "performance")),
+    ranking: first,
+    practice: true,
+  }], true, "txt");
+  assert.match(details, /Adjusted percentage \| 60/);
+  assert.doesNotMatch(details, /Saved maximum/);
   assert.equal(rankGlobal(competitors, rows, rules, assignments)[0].technicalStandardization, undefined);
 });

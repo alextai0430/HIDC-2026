@@ -290,7 +290,6 @@ export function scoreDetailsExportContent(
           ? pipeRow(["Performance Total", submission ? point(calculatedTotal) : "Not submitted"])
           : `Performance Total: ${submission ? point(calculatedTotal) : "Not submitted"}`);
         if (submission) {
-          metric("Saved maximum", point(submission.score_maximum ?? 30));
           metric("Normalized percentage", point(submission.normalized_percentage == null ? (calculatedTotal ?? 0) / (submission.score_maximum ?? 30) * 100 : submission.normalized_percentage * 100));
         }
       }

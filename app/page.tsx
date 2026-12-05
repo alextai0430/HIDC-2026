@@ -3277,7 +3277,7 @@ export default function Page() {
                       const scoringLabel = judge.scoring_type === "technical" ? "Technical" : "Performance";
                       const status = !saved ? "Not submitted" : saved.dq ? "DQ" : saved.finished ? "Submitted" : "Draft";
                       const judgeNote = notesForView.find(note => note.competitor_id === detailsCompetitor.id && note.user_id === judge.user_id && note.scoring_type === judge.scoring_type);
-                      const detailRanking = state?.rankings?.find(row => row.competitor.id === detailsCompetitor.id);
+                      const detailRanking = (practiceReview ? practiceData?.review.rankings : state?.rankings)?.find(row => row.competitor.id === detailsCompetitor.id);
                       const adjustment = canViewPoints && detailRanking ? judgeNormalization(detailRanking, judge).standardization : null;
                       const JudgeCard = compareScoreDetails ? "article" : "details";
                       const JudgeHeader = compareScoreDetails ? "div" : "summary";
@@ -3304,7 +3304,6 @@ export default function Page() {
                                     </div>
                                   ))}
                                   <div className="performance-detail-total"><span>Raw total</span><b>{canViewSubmissionPoints(saved) ? fmt(saved.total) : "***"}</b></div>
-                                  <div className="performance-detail-category"><span>Saved maximum</span><b>{canViewPoints ? fmt(saved.score_maximum ?? 30) : "***"}</b></div>
                                   <div className="performance-detail-category"><span>Normalized %</span><b>{canViewPoints ? fmt(saved.normalized_percentage == null ? null : saved.normalized_percentage * 100) : "***"}</b></div>
                                 </div>
                               )}
