@@ -78,6 +78,16 @@ test("division judge columns use each frozen roster and adapt to different judge
   assert.doesNotMatch(JSON.stringify([...two, ...ten]), /Private Name/);
 });
 
+test("comparison rows include every assigned judge in public judge number order, even before submission", () => {
+  const judges = Array.from({ length: 6 }, (_, index): ResultsJudge => ({
+    user_id: `judge-${index + 1}`, roster_order: index + 1,
+    scoring_type: index < 3 ? "technical" : "performance",
+  })).reverse();
+  const rows = scoreDetailsForCompetitor("1", judges, []);
+  assert.deepEqual(rows.map(row => row.judge.roster_order), [1, 2, 3, 4, 5, 6]);
+  assert.ok(rows.every(row => row.submission === null));
+});
+
 test("ranking views sort within a division and use skipped competition ranks for ties", () => {
   const judges: NonNullable<Ranking["judges"]> = [
     { user_id: "tech-1", scoring_type: "technical", roster_order: 1, display_name: "Hidden Tech One" },

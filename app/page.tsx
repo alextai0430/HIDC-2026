@@ -351,6 +351,7 @@ export default function Page() {
   const [handbookRefresh, setHandbookRefresh] = useState(0);
   const [practiceResponse, setPracticeData] = useState<(Pick<Snapshot, "competitors" | "submissions" | "assignments" | "rankings" | "pointAccess" | "scoringRules"> & { review: Pick<Snapshot, "competitors" | "submissions" | "assignments" | "rankings">; practiceTotals: { competitor_id: string; slot: number; scoring_type?: string; total: number }[]; practiceResults: { competitor_id: string; rank: number | null; final: number | null }[]; viewerId: string; practice: boolean; revision: string; feedback: { id: string; user_id: string; note: string; division?: string; competitor_id?: string }[] }) | null>(null);
   const [practiceView, setPracticeView] = useState<"Rankings" | "Score Details">("Rankings");
+  const [compareScoreDetails, setCompareScoreDetails] = useState(false);
   const [practiceDivisionSelection, setPracticeDivisionSelection] = useState("");
   const [practiceSaving, setPracticeSaving] = useState(false);
   const [practiceError, setPracticeError] = useState("");
@@ -3180,7 +3181,7 @@ export default function Page() {
                     {canViewPoints ? divisionResults.map((row) => (
                       <tr key={row.competitor.id} className={row.dq ? "results-row-dq" : row.viewRank === 1 ? "results-row-first" : ""}>
                         <td className="results-rank">{row.viewRank ?? "—"}</td>
-                        <td className="results-competitor">{row.competitor.name}</td>
+                        <td className="results-competitor">{practiceReview ? <button type="button" className="results-competitor-link" onClick={() => { setDetailsDivisionSelection(row.competitor.division); setDetailsCompetitorSelection(row.competitor.id); setPracticeView("Score Details"); }}>{row.competitor.name}<ChevronRight size={15} aria-hidden="true" /></button> : row.competitor.name}</td>
                         {resultsJudges.filter((judge) => judge.scoring_type === "technical").map((judge) => <td key={`t-${judge.user_id}`}>{formatJudgeResult(row, judge)}</td>)}
                         <td>{teamResults ? fmt(row.technicalPercentage == null ? null : row.technicalPercentage * 100) : fmt(row.raw)}</td>
                         <td>{fmt(row.scaled)}</td>
@@ -3236,6 +3237,13 @@ export default function Page() {
                 </label>
               </div>
             </div>
+            <div className="score-details-view-toolbar">
+              {practiceReview && <button type="button" onClick={() => setPracticeView("Rankings")}>← Practice Rankings</button>}
+              <div role="group" aria-label="Score details layout" className="score-details-view-options">
+                <button type="button" aria-pressed={!compareScoreDetails} className={!compareScoreDetails ? "primary" : ""} onClick={() => setCompareScoreDetails(false)}>List View</button>
+                <button type="button" aria-pressed={compareScoreDetails} className={compareScoreDetails ? "primary" : ""} onClick={() => setCompareScoreDetails(true)}>Compare Mode</button>
+              </div>
+            </div>
             {canViewPoints && detailsCompetitor && <div className="exports results-exports">
               {(["csv", "txt"] as const).flatMap((format) => [
                 <button key={`selected-${format}`} onClick={() => exportScoreDetails(
@@ -3263,7 +3271,7 @@ export default function Page() {
                   <span className={`results-status ${detailsCompetitor.dq ? "is-dq" : detailsCompetitor.status === "locked" ? "is-complete" : "is-pending"}`}>{detailsCompetitor.dq ? "DQ" : detailsCompetitor.status === "active" ? "In progress" : detailsCompetitor.status === "locked" ? "Locked" : "Upcoming"}</span>
                 </div>
                 {competitorDetailRows.length ? (
-                  <div className="score-judge-list">
+                  <div className={compareScoreDetails ? "score-judge-list score-judge-compare" : "score-judge-list"} role={compareScoreDetails ? "region" : undefined} aria-label={compareScoreDetails ? "Compare all assigned judge scores" : undefined} tabIndex={compareScoreDetails ? 0 : undefined}>
                     {competitorDetailRows.map(({ judge, submission: saved }) => {
                       const judgeLabel = `Judge ${judge.roster_order}`;
                       const scoringLabel = judge.scoring_type === "technical" ? "Technical" : "Performance";
@@ -3271,13 +3279,15 @@ export default function Page() {
                       const judgeNote = notesForView.find(note => note.competitor_id === detailsCompetitor.id && note.user_id === judge.user_id && note.scoring_type === judge.scoring_type);
                       const detailRanking = state?.rankings?.find(row => row.competitor.id === detailsCompetitor.id);
                       const adjustment = canViewPoints && detailRanking ? judgeNormalization(detailRanking, judge).standardization : null;
+                      const JudgeCard = compareScoreDetails ? "article" : "details";
+                      const JudgeHeader = compareScoreDetails ? "header" : "summary";
                       return (
-                        <details className="score-judge-detail" key={`${judge.scoring_type}-${judge.user_id}`}>
-                          <summary>
+                        <JudgeCard className="score-judge-detail" key={`${judge.scoring_type}-${judge.user_id}`}>
+                          <JudgeHeader className="score-judge-header">
                             <span className="score-judge-title"><b>{judgeLabel}</b><span>{scoringLabel}</span></span>
                             <span className={`results-status ${saved?.dq ? "is-dq" : saved?.finished ? "is-complete" : "is-pending"}`}>{status}</span>
                             <span className="score-judge-total">{saved ? `Raw total · ${canViewSubmissionPoints(saved) ? fmt(saved.total) : "***"}` : "Awaiting score"}</span>
-                          </summary>
+                          </JudgeHeader>
                           {saved ? (
                             <div className="score-judge-body">
                               <p className="score-detail-time">Updated {new Date(saved.updated_at).toLocaleString()}{saved.submitted_at ? ` · Submitted ${new Date(saved.submitted_at).toLocaleString()}` : ""}</p>
@@ -3329,7 +3339,7 @@ export default function Page() {
                             </div>
                           ) : <p className="score-detail-empty">This assigned judge has not submitted a score.</p>}
                           {(!practiceReview || resultsAuthorized || judge.user_id === profile?.id) && <div className="judge-note-review"><h4>{practiceReview ? "Practice Notes" : "Competition Notes"}</h4><p>{judgeNote?.note || "No notes recorded."}</p></div>}
-                        </details>
+                        </JudgeCard>
                       );
                     })}
                   </div>

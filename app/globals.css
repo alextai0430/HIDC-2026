@@ -2042,6 +2042,22 @@ select {
   font-weight: 650;
   text-align: left;
 }
+.results-competitor-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--teal);
+  text-align: left;
+  font-weight: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.results-competitor-link:hover { text-decoration: underline; }
+.results-competitor-link svg { flex: 0 0 auto; }
 .results-table .results-final {
   color: var(--text);
   font-weight: 750;
@@ -2108,6 +2124,52 @@ select {
   gap: 10px;
   padding-top: 15px;
 }
+.score-details-view-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+}
+.score-details-view-options { display: flex; gap: 6px; margin-left: auto; }
+.score-judge-compare {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(210px, 1fr);
+  align-items: start;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 14px;
+  scrollbar-gutter: stable;
+}
+.score-judge-compare .score-judge-detail { overflow: hidden; }
+.score-judge-compare .score-judge-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel2);
+}
+.score-judge-compare .score-judge-title { display: grid; gap: 3px; }
+.score-judge-compare .results-status { justify-self: start; }
+.score-judge-compare .score-judge-total { text-align: left; font-size: 13px; font-weight: 650; }
+.score-judge-compare .score-judge-body { padding: 10px; }
+.score-judge-compare .performance-detail-grid { grid-template-columns: minmax(0, 1fr); }
+.score-judge-compare .performance-detail-category,
+.score-judge-compare .performance-detail-total { padding: 8px; gap: 6px; }
+.score-judge-compare .detail-event {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "main" "points" "time";
+  gap: 4px;
+  padding: 7px 8px;
+}
+.score-judge-compare .detail-event-points { justify-self: start; min-width: 0; text-align: left; }
+.score-judge-compare .detail-event-notation { white-space: normal; overflow-wrap: anywhere; }
+.score-judge-compare .score-detail-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+.score-judge-compare button { white-space: normal; overflow-wrap: anywhere; }
+.score-judge-compare .judge-note-review { padding: 10px; }
 .score-judge-detail {
   min-width: 0;
   overflow: hidden;
