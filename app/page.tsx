@@ -1877,7 +1877,7 @@ export default function Page() {
           const impact = (result as { divisionOutcome?: { competitors?: number; submitted_scores?: number } })?.divisionOutcome;
           setNotice(`Division deleted. Removed ${impact?.competitors ?? 0} competitors and ${impact?.submitted_scores ?? 0} submitted scores.`);
         } else if (action === "reactivate_user") setNotice("Legacy archived account reactivated.");
-        else setNotice(action === "create_user" ? "Account created." : action === "update_user" ? "Account updated." : action === "division" || action === "assignments" ? "Division judge roster finalized." : action === "delete" ? "Competitor and saved scores deleted" : "Changes saved");
+        else setNotice(action === "create_user" ? "Account created." : action === "update_user" ? "Account updated." : action === "division" || action === "assignments" ? "Division judge roster updated." : action === "delete" ? "Competitor and saved scores deleted" : "Changes saved");
         try {
           await refresh();
         } catch (refreshError) {
@@ -3506,7 +3506,7 @@ export default function Page() {
             <section className="division-management-heading">
               <div>
                 <h2>Divisions</h2>
-                <p>Each division has an independent competitor order and a finalized numbered judge roster.</p>
+                <p>Each division has an independent competitor order and numbered judge roster.</p>
               </div>
               <button type="button" className="primary" disabled={demo} onClick={openCreateDivision}>
                 <Plus size={15} /> Create Division
@@ -3555,7 +3555,7 @@ export default function Page() {
                   <div className="division-roster-section">
                     <div className="division-subheading">
                       <b>Assigned Judge Roster</b>
-                      {rosterValid ? <span className="pill">Finalized</span> : <span className="pill danger">Needs setup</span>}
+                      {rosterValid ? <span className="pill">Roster ready</span> : <span className="pill danger">Needs setup</span>}
                       <button type="button" disabled={demo} onClick={() => openFinalizeDivisionRoster(division)}><Pencil size={14} /> Edit Judge Roster</button>
                     </div>
                     {roster.length ? (
