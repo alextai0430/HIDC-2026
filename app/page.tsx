@@ -442,19 +442,19 @@ export default function Page() {
   const canManageScoringConfig = !!profile && canManageScoringConfiguration(profile);
   const organizer = profile?.role === "organizer" || profile?.role === "server_admin";
   const canViewPoints =
-    (practiceReview && !!practiceData && (!resultsAuthorized || showPoints)) ||
-    (practiceScoring && !!practiceData?.scoringRules && (!resultsAuthorized || showPoints)) ||
+    (practiceReview && !!practiceData && showPoints) ||
+    (practiceScoring && !!practiceData?.scoringRules && showPoints) ||
     (resultsAuthorized && showPoints && state?.pointAccess === true);
   const assignedTechnicalJudge = !!profile && (
     profile.role === "technical_judge" ||
     (profile.role === "judge" && (profile.slot ?? 1) <= 3) ||
     state?.assignments?.some(assignment => assignment.user_id === profile.id && assignment.scoring_type === "technical") === true
   );
-  const canViewTechnicalScoringValues = canViewPoints || assignedTechnicalJudge;
+  const canViewTechnicalScoringValues = showPoints && (canViewPoints || assignedTechnicalJudge);
   const canViewSubmissionPoints = (submission?: Submission) =>
     !!submission && canViewPoints;
   const canViewLivePerformancePoints = (submission?: Submission) =>
-    !!submission && (canViewPoints || (!!profile && canViewOwnPerformancePoints(profile, submission)));
+    !!submission && showPoints && (canViewPoints || (!!profile && canViewOwnPerformancePoints(profile, submission)));
   const active = state?.competitors.find(
     (c) => c.status === "active" && !c.archived,
   );
@@ -529,8 +529,8 @@ export default function Page() {
       !!state.scoringWindow.revision && !!state.scoringWindow.token)) &&
     !current.archived &&
     (practiceScoring || (current.status === "active" && !submissionSubmitted));
-  const canViewCurrentPerformancePoints = canViewLivePerformancePoints(displayed) ||
-    (tab === "Performance" && canScore && (profile?.role === "performance_judge" || resultsAuthorized));
+  const canViewCurrentPerformancePoints = showPoints && (canViewLivePerformancePoints(displayed) ||
+    (tab === "Performance" && canScore && (profile?.role === "performance_judge" || resultsAuthorized)));
   const allDivisions = Array.from(new Set([
     ...(state ? state.divisions ?? [] : divisions),
     ...(state?.competitors.map((c) => c.division) ?? []),
@@ -850,9 +850,9 @@ export default function Page() {
       api(
         "state",
         undefined,
-        resultsAuthorized ? { showPoints } : undefined,
+        { showPoints },
       ),
-    [resultsAuthorized, showPoints],
+    [showPoints],
   );
   const refresh = useCallback(async () => {
     if (demo || !navigator.onLine) return;
@@ -902,9 +902,9 @@ export default function Page() {
     const userId = ref.current?.snapshot.profile.id;
     if (!userId) return;
     const result = await api<NonNullable<typeof practiceData>>("practice", undefined,
-      resultsAuthorized ? { showPoints: pointVisibility } : undefined);
+      { showPoints: pointVisibility });
     if (ref.current?.snapshot.profile.id === userId) { setPracticeData(result); setPracticeError(""); }
-  }, [resultsAuthorized, showPoints]);
+  }, [showPoints]);
   useEffect(() => {
     if (!officialState?.profile.id || demo) return;
     let running = false;
@@ -1042,7 +1042,7 @@ export default function Page() {
             if (navigator.onLine && !local?.queue.length) {
               const snapshot: Snapshot = await api("state");
               await commit({ snapshot, queue: [] });
-              setShowPoints(canViewOrganizerResults(snapshot.profile));
+              setShowPoints(true);
               setTab(defaultScoreTab(snapshot));
             }
           }
@@ -1419,7 +1419,7 @@ export default function Page() {
       const snapshot: Snapshot = await api("state");
       const local = await readLocal(snapshot.profile.id);
       await commit(local?.queue.length ? local : { snapshot, queue: [] });
-      setShowPoints(canViewOrganizerResults(snapshot.profile));
+      setShowPoints(true);
       setTab(defaultScoreTab(snapshot));
       setPassword("");
       setSyncError("");
@@ -1709,15 +1709,21 @@ export default function Page() {
     setNotice("Your offline cache was cleared.");
   }
   async function toggleShowPoints() {
-    if (!resultsAuthorized || !profile) return;
+    if (!profile) return;
     const nextShowPoints = !showPoints;
     if (!navigator.onLine) {
-      setSyncError("Show Points requires a connection. Reconnect and try again.");
+      if (resultsAuthorized) {
+        setSyncError("Show Points requires a connection. Reconnect and try again.");
+        return;
+      }
+      setShowPoints(nextShowPoints);
+      setSyncError("");
+      void refreshPractice(nextShowPoints);
       return;
     }
     try {
       const snapshot: Snapshot = await api("state", undefined, { showPoints: nextShowPoints });
-      if (nextShowPoints && !snapshot.pointAccess) throw new Error("Your account is not authorized to reveal organizer score data.");
+      if (resultsAuthorized && nextShowPoints && !snapshot.pointAccess) throw new Error("Your account is not authorized to reveal organizer score data.");
       await commit({ snapshot, queue: ref.current?.queue ?? [] });
       setShowPoints(nextShowPoints);
       setSyncError("");
@@ -2120,9 +2126,9 @@ export default function Page() {
           JUDGE CONSOLE <b>2026</b>
         </span>
       </nav>
-      {resultsAuthorized && !demo ? (
+      {profile && !demo ? (
         <div className="admin-session-bar" role="status">
-          <span>{showPoints ? "Numeric scores visible" : "Numeric scores hidden"}</span>
+          <span>{showPoints ? "Your authorized score values are visible" : "Your authorized score values are hidden"}</span>
           <button
             type="button"
             className={`admin-points-toggle ${showPoints ? "enabled" : ""}`}
@@ -2956,10 +2962,10 @@ export default function Page() {
                           </td>
                           {(resultsAuthorized || practiceScoring) && <td>
                             {totals.sort((a, b) => a.slot - b.slot).map(row => <div key={row.slot}>
-                              Judge {row.slot} · {row.scoring_type === "performance" ? "Performance" : "Technical"} · {((practiceScoring && !resultsAuthorized) || canViewPoints) && row.total != null ? fmt(row.total) : "***"}
+                              Judge {row.slot} · {row.scoring_type === "performance" ? "Performance" : "Technical"} · {(showPoints && ((practiceScoring && !resultsAuthorized) || canViewPoints || ("user_id" in row && row.user_id === profile?.id))) && row.total != null ? fmt(row.total) : "***"}
                             </div>)}
                             {!totals.length && "—"}
-                            {result?.final != null && <strong>Rank {result.rank} · Final {fmt(result.final)}</strong>}
+                            {showPoints && result?.final != null && <strong>Rank {result.rank} · Final {fmt(result.final)}</strong>}
                           </td>}
                           <td>
                             {server ? (

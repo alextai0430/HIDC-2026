@@ -246,6 +246,14 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
   assert.deepEqual(body.review.submissions[0].performance, [1, 2, 3, 4, 5, 1]);
   assert.equal(body.review.rankings.length, 1);
   assert.equal(body.review.rankings[0].competitor.id, competitor.id);
+  const hiddenPracticeResponse = await route("practice", judge, client).GET(new Request("http://localhost/api/practice", {
+    headers: { "x-hidc-show-points": "0" },
+  }));
+  const hiddenPractice = await hiddenPracticeResponse.json();
+  assert.deepEqual(hiddenPractice.practiceTotals, []);
+  assert.deepEqual(hiddenPractice.practiceResults, []);
+  assert.deepEqual(hiddenPractice.review.rankings, []);
+  assert.ok(hiddenPractice.review.submissions.every((saved: any) => saved.total === undefined && saved.performance.length === 0));
   tables.competition_mode[0].practice = false;
   const off = await route("practice", judge, client).GET(new Request("http://localhost/api/practice"));
   const offBody = await off.json();
@@ -286,10 +294,10 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
     headers: { "x-hidc-show-points": "0" },
   }));
   const assignedBody = await assignedOrganizerJudge.json();
-  assert.deepEqual(assignedBody.scoringRules, DEFAULT_SCORING_RULES, "an organizer assigned as a technical judge still gets scoring controls without revealing other judges' values");
+  assert.equal(assignedBody.scoringRules, undefined, "Hide Points omits numeric rules even when the organizer is assigned as a technical judge");
   const ownPracticeScore = assignedBody.review.submissions.find((saved: any) => saved.user_id === alex.id);
   const peerPracticeScore = assignedBody.review.submissions.find((saved: any) => saved.user_id === other.id && saved.scoring_type === "performance");
-  assert.equal(ownPracticeScore.total, DEFAULT_SCORING_RULES.bases.T["2D"]);
+  assert.equal(ownPracticeScore.total, undefined, "Hide Points also hides an assigned organizer's own practice values");
   assert.equal(peerPracticeScore.total, undefined, "the global Show Points toggle still masks other judges' practice values for organizers");
 });
 
@@ -831,23 +839,15 @@ test("state endpoint defaults protected organizers to visible points and lets th
     assert.equal(hiddenBody.pointAccess, false);
     const assignedTechnicalViewer = p.role === "technical_judge" ||
       ((p.role === "organizer" || p.role === "server_admin") && scoringProfiles.some(row => row.id === p.id && row.role !== "performance_judge"));
-    assert.deepEqual(hiddenBody.scoringRules, assignedTechnicalViewer ? liveRules : undefined,
-      "only assigned Technical Judges receive configured values while points remain masked for other roles");
+    assert.deepEqual(hiddenBody.scoringRules, undefined,
+      "Hide Points omits numeric configuration values from the response as well as saved score values");
     for (const submission of hiddenBody.submissions) {
       const ownPerformance = (p.role === "performance_judge" || access.canViewOrganizerResults(p)) &&
         submission.user_id === p.id && submission.scoring_type === "performance";
       const ownTechnical = assignedTechnicalViewer && submission.user_id === p.id && submission.scoring_type === "technical";
-      if (ownPerformance) {
-        assert.equal(submission.total, 30, "Performance judges receive their own total without Admin access");
-        assert.deepEqual(submission.performance, [5, 5, 5, 5, 5, 5], "Performance judges receive their six own categories");
-      } else if (ownTechnical) {
-        assert.equal(submission.total, 9, "Technical Judges receive their own total without Admin access");
-        assert.equal(submission.events[0].value, 9, "Technical Judges receive their own calculated event values");
-      } else {
-        assert.equal(submission.total, undefined);
-        assert.deepEqual(submission.performance, []);
-        assert.equal(submission.events[0].value, undefined, "other technical event points remain masked");
-      }
+      assert.equal(submission.total, undefined, "explicit Hide Points masks own totals for every role");
+      assert.deepEqual(submission.performance, []);
+      assert.equal(submission.events[0].value, undefined, "explicit Hide Points masks event values");
     }
     assert.equal(hiddenBody.personal, undefined, "judge ranking summaries are never returned by the state API");
     if (access.isAdministrator(p)) {
@@ -889,9 +889,9 @@ test("state endpoint defaults protected organizers to visible points and lets th
     const defaultState = await hiddenStateResponse.json();
     const defaultOrganizerPoints = access.canViewOrganizerResults(p);
     assert.equal(defaultState.pointAccess, defaultOrganizerPoints,
-      "protected organizer accounts see point values by default; the request header can hide them");
+      "global result access remains restricted even though every signed-in user defaults to visible own scores");
     assert.deepEqual(defaultState.scoringRules, assignedTechnicalViewer || defaultOrganizerPoints ? liveRules : undefined,
-      "Technical Judges retain scoring values and protected organizers receive their default-visible rules");
+      "Technical Judges retain scoring rules and protected organizers receive their default-visible rules");
     for (const saved of defaultState.submissions) {
       const ownPerformance = (p.role === "performance_judge" || access.canViewOrganizerResults(p)) &&
         saved.user_id === p.id && saved.scoring_type === "performance";

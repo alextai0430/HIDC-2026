@@ -12,17 +12,18 @@ export async function GET(req: Request) {
     const { client, profile } = await identity(req);
     const fullAccess = canManage(profile);
     const resultsAccess = canViewOrganizerResults(profile);
-    const revealPoints = canViewOrganizerResults(profile) && requestHasPointAccess(req);
+    const showPoints = requestHasPointAccess(req);
+    const revealPoints = canViewOrganizerResults(profile) && showPoints;
     const scoringConfiguration = await loadScoringConfiguration(client);
     let assignmentsQuery = client.from("division_judges").select("division,slot,user_id,scoring_type");
     if (!fullAccess) assignmentsQuery = assignmentsQuery.eq("user_id", profile.id);
     const assignmentRows = await assignmentsQuery;
     if (assignmentRows.error) throw assignmentRows.error;
     const currentAssignments = assignmentRows.data ?? [];
-    const revealOwnTechnicalPoints = profile.role === "technical_judge" ||
+    const revealOwnTechnicalPoints = showPoints && (profile.role === "technical_judge" ||
       (profile.role === "judge" && (profile.slot ?? 1) <= 3) ||
       ((profile.role === "organizer" || profile.role === "server_admin") &&
-        currentAssignments.some((row: any) => row.user_id === profile.id && row.scoring_type === "technical"));
+        currentAssignments.some((row: any) => row.user_id === profile.id && row.scoring_type === "technical")));
     const { data: allCompetitors, error } = await client
       .from("competitors")
       .select("*")
@@ -44,6 +45,7 @@ export async function GET(req: Request) {
         revealPoints,
         scoringConfiguration.rules,
         revealOwnTechnicalPoints,
+        showPoints,
       ),
     );
     const divisionRows = await client.from("divisions").select("name,scoring_format");

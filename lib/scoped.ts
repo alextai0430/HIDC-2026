@@ -35,6 +35,7 @@ export function stateSubmissionForProfile(
   revealPoints: boolean,
   rules: ScoringRules,
   revealOwnTechnicalPoints = false,
+  showOwnPoints = true,
 ): Submission {
   if (revealPoints) {
     const raw = total(submission, rules);
@@ -55,9 +56,9 @@ export function stateSubmissionForProfile(
     };
   }
 
-  const ownPerformance = canViewOwnPerformancePoints(profile, submission);
-  const ownTechnical = revealOwnTechnicalPoints && submission.user_id === profile.id && submission.scoring_type === "technical";
-  const ownTeam = submission.user_id === profile.id && submission.scoring_type === "technical";
+  const ownPerformance = showOwnPoints && canViewOwnPerformancePoints(profile, submission);
+  const ownTechnical = showOwnPoints && revealOwnTechnicalPoints && submission.user_id === profile.id && submission.scoring_type === "technical";
+  const ownTeam = showOwnPoints && submission.user_id === profile.id && submission.scoring_type === "technical";
   return {
     ...submission,
     performance: ownPerformance ? submission.performance : [],
