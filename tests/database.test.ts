@@ -689,6 +689,7 @@ test("PostgreSQL migration enforces RLS, lifecycle, deduplication, versions and 
   await db.exec(migration("_patch_performance_scores_by_category.sql"));
   await db.exec(migration("20261001043822_division_centered_event_management.sql"));
   await db.exec(migration("_practice_mode.sql"));
+  await db.exec(migration("_edit_division_rosters.sql"));
   assert.equal((await db.query<{ count: number }>("select count(*)::int as count from operations where competitor_id=$1", [comp])).rows[0].count > 0, true, "legacy score receipts are backfilled from unambiguous same-transaction audit records");
   assert.equal((await db.query<{ allowed: boolean }>("select has_function_privilege('anon','public.delete_division(uuid,text,text)','execute') as allowed")).rows[0].allowed, false);
   assert.equal((await db.query<{ allowed: boolean }>("select has_function_privilege('authenticated','public.delete_division(uuid,text,text)','execute') as allowed")).rows[0].allowed, false);
@@ -790,10 +791,16 @@ test("PostgreSQL migration enforces RLS, lifecycle, deduplication, versions and 
   assert.deepEqual((await db.query<{ id: string; position: number }>("select id,position from competitors where division='Audit Atomic Division' order by position", [])).rows, [
     { id: atomicSecond, position: 1 }, { id: atomicFirst, position: 2 },
   ], "manual ordering is independently scoped to the selected division");
-  await assert.rejects(db.query("select manage_judge_assignments($1,$2,$3)", [admin, "Audit Atomic Division", JSON.stringify(assignmentsTwo)]), /roster is locked/);
+  const replacementRoster = makeAssignments([technicalThree], [performanceTwo]);
+  await db.query("select manage_judge_assignments($1,$2,$3)", [admin, "Audit Atomic Division", JSON.stringify(replacementRoster)]);
+  assert.equal((await db.query<{ count: number }>("select count(*)::int as count from competitor_judges where competitor_id=$1 and expected", [atomicFirst])).rows[0].count, 2);
+  assert.deepEqual((await db.query<{ user_id: string }>("select user_id from competitor_judges where competitor_id=$1 order by roster_order", [atomicFirst])).rows.map(row => row.user_id), [technicalThree, performanceTwo]);
   await assert.rejects(db.query("select manage_competitor($1,'activate',$2,false)", [admin, JSON.stringify({ id: atomicFirst })]), /division order/);
   await db.query("select manage_competitor($1,'activate',$2,false)", [admin, JSON.stringify({ id: atomicSecond })]);
   await db.query("select manage_competitor($1,'activate',$2,false)", [admin, JSON.stringify({ id: atomicFirst })]);
+  await db.query("select manage_judge_assignments($1,$2,$3)", [admin, "Audit Atomic Division", JSON.stringify(assignmentsFive)]);
+  assert.equal((await db.query<{ count: number }>("select count(*)::int as count from competitor_judges where competitor_id=$1 and expected", [atomicFirst])).rows[0].count, 2, "started competitor retains original roster");
+  assert.equal((await db.query<{ count: number }>("select count(*)::int as count from competitor_judges where competitor_id=$1 and expected", [atomicSecond])).rows[0].count, 2, "locked competitor retains original roster");
   assert.equal((await db.query<{ status: string }>("select status from competitors where id=$1", [atomicFirst])).rows[0].status, "active", "the next manually activated competitor is within its own division order");
   const selectedProfiles = await db.query<{ id: string; role: string; active: boolean; archived: boolean }>(
     "select id,role,active,archived from profiles where id=any($1::uuid[])",
@@ -838,10 +845,9 @@ test("PostgreSQL migration enforces RLS, lifecycle, deduplication, versions and 
   for (const [id, expected] of [[twoCompetitor, 2], [fiveCompetitor, 5], [tenCompetitor, 10]] as const) {
     assert.equal((await db.query<{ count: number }>("select count(*)::int as count from competitor_judges where competitor_id=$1 and expected", [id])).rows[0].count, expected);
   }
-  await assert.rejects(
-    db.query("select manage_judge_assignments($1,$2,$3)", [admin, "Audit Five", JSON.stringify(assignmentsTwo)]),
-    /roster is locked/,
-  );
+  await db.query("select manage_judge_assignments($1,$2,$3)", [admin, "Audit Five", JSON.stringify(assignmentsTwo)]);
+  assert.equal((await db.query<{ count: number }>("select count(*)::int as count from competitor_judges where competitor_id=$1 and expected", [fiveCompetitor])).rows[0].count, 2);
+  await db.query("select manage_judge_assignments($1,$2,$3)", [admin, "Audit Five", JSON.stringify(assignmentsFive)]);
 
   await db.query("update competitor_judges set expected=false where competitor_id=$1 and scoring_type='performance'", [twoCompetitor]);
   await assert.rejects(

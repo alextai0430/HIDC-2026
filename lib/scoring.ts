@@ -3,11 +3,13 @@ import type { ScoringRules, JudgeStandardization } from "./model";
 
 const averageOf = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
-// Compare finished, non-DQ competitors only, within one division and scoring group.
+// Compare submitted scores within one division and scoring group, independently
+// of whether the opposite scoring group has finished.
 // Rescale each judge's z-score onto a common mean and pooled within-judge spread.
 function standardizeJudges(group: Ranking[], type: "technical" | "performance", practice: boolean) {
-  const eligible = group.filter(row => (practice || row.complete) && !row.dq && (type === "performance" || row.competitor.scoring_format === "team"));
   const percentages = (row: Ranking) => type === "technical" ? row.technicalPercentages : row.performancePercentages;
+  const eligible = group.filter(row => !row.dq && (type === "performance" || row.competitor.scoring_format === "team") &&
+    (practice || !!percentages(row)?.length && percentages(row)!.every(value => value !== null)));
   const judges = (row: Ranking) => (row.judges ?? []).filter(judge => judge.scoring_type === type);
   const samples = new Map<string, number[]>();
   for (const row of eligible) judges(row).forEach((judge, index) => {
@@ -180,15 +182,19 @@ export function rankGlobal(
     standardizeJudges(group, "performance", practice);
     const max = Math.max(
       0,
-      ...group.filter((r) => r.complete && !r.dq).map((r) => r.raw ?? 0),
+      ...group.filter((r) => r.competitor.scoring_format !== "team" && !r.dq && r.raw !== null).map((r) => r.raw!),
     );
     for (const r of group) {
       if (r.dq) {
         r.final = 0;
         r.scaled = 0;
-      } else if (r.complete) {
-        r.scaled = r.competitor.scoring_format === "team" ? (r.technicalPercentage ?? 0) * 70 : max > 0 ? (Math.max(0, r.raw!) / max) * 70 : 0;
-        r.final = r.scaled + (r.average ?? 0);
+      } else {
+        if (r.competitor.scoring_format === "team") {
+          r.scaled = r.technicalPercentage === null || r.technicalPercentage === undefined ? null : r.technicalPercentage * 70;
+        } else if (r.raw !== null) {
+          r.scaled = max > 0 ? (Math.max(0, r.raw) / max) * 70 : 0;
+        }
+        if (r.complete) r.final = (r.scaled ?? 0) + (r.average ?? 0);
       }
     }
     const sorted = group

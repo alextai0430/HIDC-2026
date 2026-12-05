@@ -56,24 +56,12 @@ export function divisionCompetitors(
 
 export function divisionJudgeRoster(
   division: string,
-  competitors: Competitor[],
+  _competitors: Competitor[],
   assignments: DivisionAssignment[],
-  judgeRoster: JudgeSnapshot[],
+  _judgeRoster: JudgeSnapshot[],
   profiles: Profile[],
 ): DivisionJudge[] {
-  const competitorIds = new Set(
-    competitors.filter((competitor) => competitor.division === division).map((competitor) => competitor.id),
-  );
-  const snapshots = judgeRoster.filter((row) => competitorIds.has(row.competitor_id) && row.expected);
-  const rows = snapshots.length
-    ? snapshots.map((row) => ({
-        slot: row.roster_order,
-        user_id: row.user_id,
-        scoring_type: row.scoring_type,
-        name: profiles.find((profile) => profile.id === row.user_id)?.name ?? row.display_name ?? "Former Judge",
-        username: profiles.find((profile) => profile.id === row.user_id)?.username,
-      }))
-    : assignments.filter((row) => row.division === division).map((row) => {
+  const rows = assignments.filter((row) => row.division === division).map((row) => {
         const profile = profiles.find((candidate) => candidate.id === row.user_id);
         return {
           slot: row.slot,

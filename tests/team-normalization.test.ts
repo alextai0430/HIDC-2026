@@ -110,6 +110,14 @@ test("Judge Z-score normalization equalizes generous and strict judges and expor
   const constant = rankGlobal(competitors, rows.map(s => s.slot === 3 ? { ...s, performance: Array(6).fill(3) } : s), rules, assignments)[0];
   assert.equal(constant.performanceStandardization![0]!.z, null);
   assert.equal(constant.performanceStandardization![0]!.adjusted, constant.performanceStandardization![0]!.referenceMean);
+  const technicalOnly = rankGlobal(competitors, rows.filter(s => s.scoring_type === "technical"), rules, assignments);
+  assert.ok(technicalOnly[0].technicalStandardization?.[0]);
+  assert.ok(technicalOnly[0].scaled !== null);
+  assert.equal(technicalOnly[0].final, null);
+  const performanceOnly = rankGlobal(competitors, rows.filter(s => s.scoring_type === "performance"), rules, assignments);
+  assert.ok(performanceOnly[0].performanceStandardization?.[0]);
+  assert.ok(performanceOnly[0].average !== null);
+  assert.equal(performanceOnly[0].final, null);
 });
 
 test("Practice displays judge statistics before the entire panel submits, without completing competitors", () => {

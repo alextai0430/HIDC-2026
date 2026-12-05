@@ -81,6 +81,7 @@ import {
   scoreDetailsForCompetitor,
   scoreDetailsExportContent,
   formatJudgeResult,
+  publicJudgeLabel,
   judgeNormalization,
   type ResultsView,
 } from "@/lib/results";
@@ -1964,7 +1965,7 @@ export default function Page() {
       }))
       .sort((a, b) => a.slot - b.slot);
     const draft = existing.length ? [...existing] : [];
-    while (draft.length < 5) {
+    while (draft.length < (existing.length ? 2 : 5)) {
       const nextSlot = draft.length + 1;
       const technicalCount = draft.filter((row) => row.scoring_type === "technical").length;
       const performanceCount = draft.filter((row) => row.scoring_type === "performance").length;
@@ -3130,7 +3131,7 @@ export default function Page() {
                     <option value="performance">Performance · Weighted /30</option>
                     {resultsJudges.map((judge) => {
                       const value = `judge:${judge.scoring_type}:${judge.user_id}`;
-                      return <option key={value} value={value}>{judge.scoring_type === "technical" ? "Technical" : "Performance"} · Judge {judge.roster_order}</option>;
+                      return <option key={value} value={value}>{judge.scoring_type === "technical" ? "Technical" : "Performance"} · {publicJudgeLabel(judge)}</option>;
                     })}
                   </select>
                 </label>
@@ -3140,7 +3141,7 @@ export default function Page() {
               <span>Ranked by <b>{resultsViewLabel(resultsView, resultsJudges, teamResults)}</b></span>
               <span>{teamResults ? "Team Technical: judge Z-score adjustment /70" : "Solo Technical: unchanged /70"} · Performance: judge Z-score adjustment /30</span>
             </div>
-            <p className="masked-points-note">{practiceReview ? "Practice Z-scores compare each judge’s own submitted scores across non-DQ competitors in this division, even before other judges submit." : "Z-scores compare each judge’s scores across completed, non-DQ competitors in this division."} Adjusted percentages use the group mean and pooled standard deviation, bounded to 0–100%. A constant-scoring judge contributes the group mean; fewer than two comparable scores use raw percentages. Results remain provisional as competitors finish.</p>
+            <p className="masked-points-note">{practiceReview ? "Practice Z-scores compare each judge’s own submitted scores across non-DQ competitors in this division, even before other judges submit." : "Z-scores compare each judge’s scores across non-DQ competitors whose scoring group has submitted. Technical and Performance are calculated independently."} Adjusted percentages use the group mean and pooled standard deviation, bounded to 0–100%. A constant-scoring judge contributes the group mean; fewer than two comparable scores use raw percentages. Results remain provisional as competitors finish.</p>
             {canViewPoints ? (
               <div className="exports results-exports">
                 {(["csv", "txt"] as const).map((format) => (
@@ -3165,10 +3166,10 @@ export default function Page() {
                     <tr>
                       <th>Rank</th>
                       <th>Competitor</th>
-                      {resultsJudges.filter((judge) => judge.scoring_type === "technical").map((judge) => <th key={`t-${judge.user_id}`}>Technical · Judge {judge.roster_order}</th>)}
+                      {resultsJudges.filter((judge) => judge.scoring_type === "technical").map((judge) => <th key={`t-${judge.user_id}`}>Technical · {publicJudgeLabel(judge)}</th>)}
                       <th>{teamResults ? "Average adjusted Technical %" : "Average Technical raw"}</th>
                       <th>Normalized /70</th>
-                      {resultsJudges.filter((judge) => judge.scoring_type === "performance").map((judge) => <th key={`p-${judge.user_id}`}>Performance · Judge {judge.roster_order}</th>)}
+                      {resultsJudges.filter((judge) => judge.scoring_type === "performance").map((judge) => <th key={`p-${judge.user_id}`}>Performance · {publicJudgeLabel(judge)}</th>)}
                       <th>Average adjusted Performance %</th>
                       <th>Performance /30</th>
                       <th>Weighted Final /100</th>
@@ -3545,6 +3546,7 @@ export default function Page() {
                     <div className="division-subheading">
                       <b>Assigned Judge Roster</b>
                       {rosterValid ? <span className="pill">Finalized</span> : <span className="pill danger">Needs setup</span>}
+                      <button type="button" disabled={demo} onClick={() => openFinalizeDivisionRoster(division)}><Pencil size={14} /> Edit Judge Roster</button>
                     </div>
                     {roster.length ? (
                       <div className="division-roster-list">
@@ -3560,9 +3562,6 @@ export default function Page() {
                     {!rosterValid ? (
                       <div className="division-roster-empty">
                         <p>A division needs 2–10 unique judges, numbered from 1, including at least one Technical and one Performance Judge. Organizers only score when explicitly assigned.</p>
-                        <button type="button" disabled={demo || competitors.length > 0} onClick={() => openFinalizeDivisionRoster(division)}>
-                          <Users size={14} /> Finalize Judge Roster
-                        </button>
                       </div>
                     ) : null}
                   </div>
@@ -3899,7 +3898,7 @@ export default function Page() {
       )}
       {divisionFormTarget && (
         <Dialog
-          title={divisionFormTarget.creating ? "Create Division" : `Finalize ${divisionFormTarget.division} Roster`}
+          title={divisionFormTarget.creating ? "Create Division" : `Edit ${divisionFormTarget.division} Roster`}
           close={() => { setDivisionFormTarget(null); setDivisionFormError(""); }}
         >
           <form className="division-roster-form" onSubmit={addDivision}>
@@ -3912,7 +3911,7 @@ export default function Page() {
               <label>Scoring format<select value={newDivisionFormat} onChange={event => setNewDivisionFormat(event.target.value as DivisionFormat)}><option value="solo">Solo — additive trick scoring</option><option value="team">Team — normalized difficulty and execution</option></select></label>
               </>
             ) : (
-              <p className="info-note">Assign each judge once and number them consecutively from 1. The numbered roster is frozen for competitors in this division.</p>
+              <p className="info-note">Changes apply to practice and competitors who have not started official scoring. Started competitors retain their original roster and scores. Removing an assignment does not delete the judge account or any saved score.</p>
             )}
             <p className="division-form-help">Assign 2–10 judges. Include at least one Technical Judge and one Performance Judge. Organizers are eligible only when explicitly assigned.</p>
             <div className="division-roster-form-list">
@@ -3970,7 +3969,7 @@ export default function Page() {
             <div className="dialog-actions">
               <button type="button" onClick={() => { setDivisionFormTarget(null); setDivisionFormError(""); }}>Cancel</button>
               <button className="primary" disabled={demo || !divisionRosterDraftValid || (divisionFormTarget.creating && (!newDivision.trim() || allDivisions.some((division) => division.toLowerCase() === newDivision.trim().toLowerCase())))}>
-                {divisionFormTarget.creating ? "Create Division and Finalize Roster" : "Finalize Judge Roster"}
+                {divisionFormTarget.creating ? "Create Division and Finalize Roster" : "Save Judge Roster"}
               </button>
             </div>
           </form>

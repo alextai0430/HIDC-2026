@@ -6,7 +6,9 @@ export type ResultsJudge = {
   user_id: string;
   scoring_type: ScoringType;
   roster_order: number;
+  public_label?: string;
 };
+export const publicJudgeLabel = (judge: ResultsJudge) => judge.public_label ?? `Judge ${judge.roster_order}`;
 export type ResultsView = "overall" | "technical" | "performance" | `judge:${ScoringType}:${string}`;
 export type ResultsRow = Ranking & { viewScore: number | null; viewRank: number | null };
 export type ScoreDetailsJudgeRow = {
@@ -34,7 +36,11 @@ export function divisionResultsJudges(
     .map((row) => ({ user_id: row.user_id, scoring_type: row.scoring_type!, roster_order: row.slot }));
   const unique = new Map<string, ResultsJudge>();
   for (const row of source) unique.set(`${row.scoring_type}:${row.user_id}`, row);
-  return [...unique.values()].sort(compareJudges);
+  const ordered = [...unique.values()].sort(compareJudges);
+  return ordered.map(judge => {
+    const matching = ordered.filter(row => row.scoring_type === judge.scoring_type && row.roster_order === judge.roster_order);
+    return matching.length > 1 ? { ...judge, public_label: `Judge ${judge.roster_order} (Roster ${matching.indexOf(judge) + 1})` } : judge;
+  });
 }
 
 export function scoreForAssignedJudge(ranking: Ranking, judge: ResultsJudge): number | null {
@@ -108,7 +114,7 @@ export function resultsViewLabel(view: ResultsView, judges: ResultsJudge[], team
   if (view === "performance") return "Performance · Weighted /30";
   const [, scoringType, userId] = view.split(":") as [string, ScoringType, string];
   const judge = judges.find((row) => row.user_id === userId && row.scoring_type === scoringType);
-  return `${scoringType === "technical" ? "Technical" : "Performance"} · Judge ${judge?.roster_order ?? "—"}`;
+  return `${scoringType === "technical" ? "Technical" : "Performance"} · ${judge ? publicJudgeLabel(judge) : "Judge —"}`;
 }
 
 /** Export data mirrors the visible ranking table and deliberately omits judge identities. */
@@ -121,7 +127,7 @@ export function rankingResultsExportRows(rows: ResultsRow[], judges: ResultsJudg
     View: resultsViewLabel(view, judges, row.competitor.scoring_format === "team"),
     "View score": rounded(row.viewScore),
     ...Object.fromEntries(judges.flatMap((judge) => {
-      const label = `${judge.scoring_type === "technical" ? "Technical" : "Performance"} · Judge ${judge.roster_order}`;
+      const label = `${judge.scoring_type === "technical" ? "Technical" : "Performance"} · ${publicJudgeLabel(judge)}`;
       const { maximum, percentage, standardization: stat } = judgeNormalization(row, judge);
       return [
         [label, rounded(scoreForAssignedJudge(row, judge))],

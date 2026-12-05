@@ -154,6 +154,7 @@ test("division normalization, complete scores, missing scores, and DQ", () => {
   const results = rankGlobal(comps, subs, DEFAULT_SCORING_RULES);
   assert.equal(results.find((r) => r.competitor.id === "1")!.final, 100);
   assert.equal(results.find((r) => r.competitor.id === "2")!.final, null);
+  assert.equal(results.find((r) => r.competitor.id === "2")!.scaled, 70, "Technical normalization does not wait for Performance");
   assert.equal(results.find((r) => r.competitor.id === "3")!.final, 100);
   assert.equal(results.find((r) => r.competitor.id === "4")!.final, 0);
   assert.equal(results.length, 4);
@@ -194,6 +195,11 @@ test("variable judge groups average within Technical and Performance before 70/3
   assert.equal(second.final, 82);
   rows.find((row) => row.competitor_id === "1" && row.user_id === "perf-a")!.finished = false;
   assert.equal(rankGlobal(competitors, rows, DEFAULT_SCORING_RULES, assignments).find((result) => result.competitor.id === "1")!.complete, false);
+  rows.find((row) => row.competitor_id === "2" && row.user_id === "perf-a")!.finished = false;
+  const provisional = rankGlobal(competitors, rows, DEFAULT_SCORING_RULES, assignments);
+  assert.equal(provisional.find(row => row.competitor.id === "2")!.scaled, 70);
+  assert.equal(provisional.find(row => row.competitor.id === "1")!.scaled, 30);
+  assert.ok(provisional.every(row => row.final === null));
 });
 test("zero and negative raw values cannot create NaN or negative final scores", () => {
   const groups = ["technical", "technical", "technical", "performance", "performance"] as const;
