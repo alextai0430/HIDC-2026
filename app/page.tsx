@@ -402,7 +402,7 @@ export default function Page() {
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
     [loginBusy, setLoginBusy] = useState(false),
-    [showPoints, setShowPoints] = useState(false),
+    [showPoints, setShowPoints] = useState(true),
     [filter, setFilter] = useState("All divisions"),
     [competitorEdit, setCompetitorEdit] = useState<Partial<Competitor> | null>(
       null,
@@ -850,7 +850,7 @@ export default function Page() {
       api(
         "state",
         undefined,
-        resultsAuthorized && showPoints ? { showPoints: true } : undefined,
+        resultsAuthorized ? { showPoints } : undefined,
       ),
     [resultsAuthorized, showPoints],
   );
@@ -897,12 +897,12 @@ export default function Page() {
       setRefreshingCompetitor(false);
     }
   }, [commit, fetchState]);
-  const refreshPractice = useCallback(async () => {
+  const refreshPractice = useCallback(async (pointVisibility = showPoints) => {
     if (demo || !navigator.onLine) return;
     const userId = ref.current?.snapshot.profile.id;
     if (!userId) return;
     const result = await api<NonNullable<typeof practiceData>>("practice", undefined,
-      resultsAuthorized && showPoints ? { showPoints: true } : undefined);
+      resultsAuthorized ? { showPoints: pointVisibility } : undefined);
     if (ref.current?.snapshot.profile.id === userId) { setPracticeData(result); setPracticeError(""); }
   }, [resultsAuthorized, showPoints]);
   useEffect(() => {
@@ -1042,6 +1042,7 @@ export default function Page() {
             if (navigator.onLine && !local?.queue.length) {
               const snapshot: Snapshot = await api("state");
               await commit({ snapshot, queue: [] });
+              setShowPoints(canViewOrganizerResults(snapshot.profile));
               setTab(defaultScoreTab(snapshot));
             }
           }
@@ -1099,12 +1100,6 @@ export default function Page() {
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, [themePreference, appearance]);
-  useEffect(() => {
-    if (resultsAuthorized && showPoints && officialState && !officialState.pointAccess) {
-      setShowPoints(false);
-      setNotice("Score visibility was turned off because organizer access is no longer available.");
-    }
-  }, [resultsAuthorized, showPoints, officialState?.pointAccess]);
   useEffect(() => {
     if (tab !== "Handbook" || !handbookAccess.length) {
       setHandbooks([]);
@@ -1424,6 +1419,7 @@ export default function Page() {
       const snapshot: Snapshot = await api("state");
       const local = await readLocal(snapshot.profile.id);
       await commit(local?.queue.length ? local : { snapshot, queue: [] });
+      setShowPoints(canViewOrganizerResults(snapshot.profile));
       setTab(defaultScoreTab(snapshot));
       setPassword("");
       setSyncError("");
@@ -1720,12 +1716,12 @@ export default function Page() {
       return;
     }
     try {
-      const snapshot: Snapshot = await api("state", undefined, nextShowPoints ? { showPoints: true } : undefined);
+      const snapshot: Snapshot = await api("state", undefined, { showPoints: nextShowPoints });
       if (nextShowPoints && !snapshot.pointAccess) throw new Error("Your account is not authorized to reveal organizer score data.");
       await commit({ snapshot, queue: ref.current?.queue ?? [] });
       setShowPoints(nextShowPoints);
       setSyncError("");
-      void refreshPractice();
+      void refreshPractice(nextShowPoints);
     } catch (error) {
       setSyncError((error as Error).message);
     }
@@ -2206,7 +2202,7 @@ export default function Page() {
                   title: "Reload the Server Copy?",
                   body: "Download your local backup first. This discards pending changes on this laptop and loads the current server entries. Use the backup to reconcile any missing events.",
                   action: () => {
-                    void api("state")
+                    void api("state", undefined, resultsAuthorized ? { showPoints } : undefined)
                       .then((snapshot: Snapshot) =>
                         commit({ snapshot, queue: [] }),
                       )

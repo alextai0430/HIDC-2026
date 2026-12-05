@@ -257,8 +257,14 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
   assert.deepEqual((await unassigned.json()).review, { competitors: [], assignments: [], submissions: [], rankings: [] });
   const adminReview = await route("practice", alex, client).GET(new Request("http://localhost/api/practice"));
   const adminBody = await adminReview.json();
-  assert.equal(adminBody.pointAccess, false);
+  assert.equal(adminBody.pointAccess, true, "protected organizer views default to showing practice points");
   assert.equal(adminBody.review.submissions.length, 2);
+  const adminHiddenReview = await route("practice", alex, client).GET(new Request("http://localhost/api/practice", {
+    headers: { "x-hidc-show-points": "0" },
+  }));
+  const adminHiddenBody = await adminHiddenReview.json();
+  assert.equal(adminHiddenBody.pointAccess, false);
+  assert.ok(adminHiddenBody.review.submissions.every((saved: any) => saved.total === undefined));
   tables.practice_submissions.push({ competitor_id: competitor.id, slot: 1, user_id: judge.id, scoring_type: "technical", performance: [], events: [{ id: "trick", trick: "T 2D", level: 1, features: [], execution: "E0", at: "" }], finished: true });
   tables.competition_mode[0].practice = true;
   const active = await route("practice", judge, client).GET(new Request("http://localhost/api/practice"));
@@ -276,7 +282,9 @@ test("practice reads scope competitors, scores and feedback to the signed-in jud
   tables.competition_mode[0].practice = true;
   tables.division_judges.push({ division: "Assigned", user_id: alex.id, slot: 3, scoring_type: "technical" });
   tables.practice_submissions.push({ competitor_id: competitor.id, slot: 3, user_id: alex.id, scoring_type: "technical", performance: [], events: [{ id: "alex-trick", trick: "T 2D", level: 1, features: [], execution: "E0", at: "" }], finished: false });
-  const assignedOrganizerJudge = await route("practice", alex, client).GET(new Request("http://localhost/api/practice"));
+  const assignedOrganizerJudge = await route("practice", alex, client).GET(new Request("http://localhost/api/practice", {
+    headers: { "x-hidc-show-points": "0" },
+  }));
   const assignedBody = await assignedOrganizerJudge.json();
   assert.deepEqual(assignedBody.scoringRules, DEFAULT_SCORING_RULES, "an organizer assigned as a technical judge still gets scoring controls without revealing other judges' values");
   const ownPracticeScore = assignedBody.review.submissions.find((saved: any) => saved.user_id === alex.id);
@@ -686,7 +694,7 @@ test("the alexandertai and organizer accounts cannot be edited or deleted in Ser
   }
 });
 
-test("state endpoint shows own scoring values to judges and all protected results only while Show Points is on", async () => {
+test("state endpoint defaults protected organizers to visible points and lets them hide values", async () => {
   const competitor = {
     id: crypto.randomUUID(),
     name: "Test",
@@ -814,6 +822,7 @@ test("state endpoint shows own scoring values to judges and all protected result
     const response = await route("state", p, client).GET(
       new Request(
         `http://localhost/api/state?user_id=${alex.id}&include_all=true`,
+        { headers: { "x-hidc-show-points": "0" } },
       ),
     );
     assert.equal(response.status, 200);
@@ -825,7 +834,7 @@ test("state endpoint shows own scoring values to judges and all protected result
     assert.deepEqual(hiddenBody.scoringRules, assignedTechnicalViewer ? liveRules : undefined,
       "only assigned Technical Judges receive configured values while points remain masked for other roles");
     for (const submission of hiddenBody.submissions) {
-      const ownPerformance = p.role === "performance_judge" &&
+      const ownPerformance = (p.role === "performance_judge" || access.canViewOrganizerResults(p)) &&
         submission.user_id === p.id && submission.scoring_type === "performance";
       const ownTechnical = assignedTechnicalViewer && submission.user_id === p.id && submission.scoring_type === "technical";
       if (ownPerformance) {
@@ -877,17 +886,20 @@ test("state endpoint shows own scoring values to judges and all protected result
       }),
     );
     assert.equal(hiddenStateResponse.status, 200);
-    const stillHidden = await hiddenStateResponse.json();
-    assert.equal(stillHidden.pointAccess, false, "points are hidden until the protected viewer turns them on");
-    assert.deepEqual(stillHidden.scoringRules, assignedTechnicalViewer ? liveRules : undefined,
-      "Technical Judges retain scoring values while other roles still require Show Points");
-    for (const saved of stillHidden.submissions) {
-      const ownPerformance = p.role === "performance_judge" &&
+    const defaultState = await hiddenStateResponse.json();
+    const defaultOrganizerPoints = access.canViewOrganizerResults(p);
+    assert.equal(defaultState.pointAccess, defaultOrganizerPoints,
+      "protected organizer accounts see point values by default; the request header can hide them");
+    assert.deepEqual(defaultState.scoringRules, assignedTechnicalViewer || defaultOrganizerPoints ? liveRules : undefined,
+      "Technical Judges retain scoring values and protected organizers receive their default-visible rules");
+    for (const saved of defaultState.submissions) {
+      const ownPerformance = (p.role === "performance_judge" || access.canViewOrganizerResults(p)) &&
         saved.user_id === p.id && saved.scoring_type === "performance";
       const ownTechnical = assignedTechnicalViewer && saved.user_id === p.id && saved.scoring_type === "technical";
-      assert.equal(saved.total, ownPerformance ? 30 : ownTechnical ? 9 : undefined);
-      assert.deepEqual(saved.performance, ownPerformance ? [5, 5, 5, 5, 5, 5] : []);
-      assert.equal(saved.events[0].value, ownTechnical ? 9 : undefined);
+      const visibleForOrganizer = defaultOrganizerPoints;
+      assert.equal(saved.total, ownPerformance || visibleForOrganizer && saved.scoring_type === "performance" ? 30 : ownTechnical || visibleForOrganizer ? 9 : undefined);
+      assert.deepEqual(saved.performance, ownPerformance || visibleForOrganizer ? [5, 5, 5, 5, 5, 5] : []);
+      assert.equal(saved.events[0].value, ownTechnical || visibleForOrganizer ? 9 : undefined);
     }
     const unlocked = await route("state", p, client).GET(
       new Request("http://localhost/api/state", {
@@ -1026,10 +1038,12 @@ test("technical point configuration requires the allowlist and Show Points, then
       },
     };
     const handlers = route("scoring-configuration", alex, client);
-    const withoutUnlock = await handlers.GET(new Request("http://localhost/api/scoring-configuration"));
-    assert.equal(withoutUnlock.status, 403);
-    const hidden = await handlers.GET(new Request("http://localhost/api/scoring-configuration"));
-    assert.equal(hidden.status, 403, "configuration values remain hidden when Show Points is off");
+    const defaultVisible = await handlers.GET(new Request("http://localhost/api/scoring-configuration"));
+    assert.equal(defaultVisible.status, 200, "protected organizers see technical configuration by default");
+    const hidden = await handlers.GET(new Request("http://localhost/api/scoring-configuration", {
+      headers: { "x-hidc-show-points": "0" },
+    }));
+    assert.equal(hidden.status, 403, "configuration values stay hidden after the explicit Hide Points choice");
 
     for (const account of [alex, organizer]) {
       const response = await route("scoring-configuration", account, client).GET(

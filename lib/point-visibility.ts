@@ -1,5 +1,6 @@
-/** The request flag only expresses the viewer's display preference. API routes
- * must still enforce the authenticated account's role before returning values. */
-export function requestHasPointAccess(req: Request, _userId?: string) {
-  return req.headers.get("x-hidc-show-points") === "1";
+/** The header is only a display preference. API routes must enforce the
+ * authenticated account's role. Protected organizers default to visible. */
+export function requestHasPointAccess(req: Request) {
+  const preference = req.headers.get("x-hidc-show-points");
+  return preference === null || preference === "1";
 }

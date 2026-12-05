@@ -30,7 +30,7 @@ export async function api<T = any>(
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${accessToken ?? ""}`,
-      ...(options?.showPoints ? { "x-hidc-show-points": "1" } : {}),
+      ...(options?.showPoints === undefined ? {} : { "x-hidc-show-points": options.showPoints ? "1" : "0" }),
     },
     body: hasBody ? JSON.stringify(body) : undefined,
   });

@@ -113,6 +113,8 @@ test("Show Points requests send only the visibility preference, never an Admin u
     await api("state", undefined, { showPoints: true });
     assert.equal(headers?.get("x-hidc-show-points"), "1");
     assert.equal(headers?.has("x-hidc-admin-unlock"), false);
+    await api("state", undefined, { showPoints: false });
+    assert.equal(headers?.get("x-hidc-show-points"), "0");
   } finally {
     globalThis.fetch = originalFetch;
   }
