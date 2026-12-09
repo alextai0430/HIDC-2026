@@ -1,4 +1,4 @@
-import { categories, deductions, technicalEventLabel, type Competitor, type Event, type Ranking, type Submission, type JudgeNote } from "./model";
+import { categories, deductions, technicalEventLabel, technicalPenaltyCounts, type Competitor, type Event, type Ranking, type Submission, type JudgeNote } from "./model";
 import { formatTechnicalLevel } from "./technical-controls";
 
 export type ScoringType = "technical" | "performance";
@@ -274,6 +274,12 @@ export function scoreDetailsExportContent(
             : row([index + 1, ` ${label}: ${point(event.value)}`]));
         });
         const calculatedTotal = submission?.total ?? submission?.events.reduce((sum, event) => sum + (event.value ?? 0), 0);
+        if (submission) {
+          const penalties = technicalPenaltyCounts(events);
+          lines.push(format === "txt"
+            ? pipeRow(["Drops", penalties.drops, "Tangles", penalties.tangles])
+            : `Drops: ${penalties.drops} · Tangles: ${penalties.tangles}`);
+        }
         lines.push(format === "txt"
           ? pipeRow(["Technical Total", submission ? point(calculatedTotal) : "Not submitted"])
           : `Technical Total: ${submission ? point(calculatedTotal) : "Not submitted"}`);

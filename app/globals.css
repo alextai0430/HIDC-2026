@@ -636,6 +636,9 @@ kbd {
   letter-spacing: 0;
   color: var(--text);
 }
+.sequence-total-label { display: grid; gap: 3px; min-width: 0; }
+.solo-penalty-counts { display: flex; flex-wrap: wrap; gap: 3px 10px; color: var(--cat-deduction); font-size: 10px; font-weight: 650; line-height: 1.25; }
+.score-judge-total .solo-penalty-counts { margin-top: 3px; }
 .sequence-persistence {
   display: flex;
   align-items: center;
@@ -1230,6 +1233,8 @@ select {
 .detail-event[data-category="W"] { --detail-category: var(--cat-w); }
 .detail-event[data-category="R"] { --detail-category: var(--cat-r); }
 .detail-event[data-category="deduction"] { --detail-category: var(--cat-deduction); }
+.detail-event[data-category="deduction-time"] { --detail-category: var(--cat-deduction-time); }
+.detail-event[data-category="deduction-other"] { --detail-category: var(--cat-deduction-other); }
 .detail-event.deduction .detail-event-points { color: var(--detail-category); }
 .detail-event-main { grid-area: main; display: grid; gap: 4px; min-width: 0; }
 .detail-event-title {
@@ -2076,7 +2081,7 @@ select {
 }
 .score-judge-compare .score-judge-title { display: grid; gap: 3px; }
 .score-judge-compare .results-status { justify-self: start; }
-.score-judge-compare .score-judge-total { text-align: left; font-size: 13px; font-weight: 650; }
+.score-judge-compare .score-judge-total { justify-items: start; text-align: left; font-size: 13px; font-weight: 650; }
 .score-judge-compare .score-judge-body { padding: 10px; }
 .score-judge-compare .performance-detail-grid { grid-template-columns: minmax(0, 1fr); }
 .score-judge-compare .performance-detail-category,
@@ -2125,6 +2130,9 @@ select {
   font-size: 11px;
 }
 .score-judge-total {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -2237,6 +2245,8 @@ select {
   --cat-w: #c2a5fa;
   --cat-r: #72dfd0;
   --cat-deduction: #ff9a9f;
+  --cat-deduction-time: #f2c36d;
+  --cat-deduction-other: #b4bfce;
   --cat-level: #89baff;
   --cat-feature: #c2a5fa;
 }
@@ -2249,6 +2259,8 @@ select {
   --cat-w: #6e3eaa;
   --cat-r: #0b6b60;
   --cat-deduction: #a82535;
+  --cat-deduction-time: #895a00;
+  --cat-deduction-other: #596575;
   --cat-level: #225ca1;
   --cat-feature: #6e3eaa;
 }
@@ -2275,6 +2287,12 @@ select {
 }
 [data-category="deduction"] {
   --category: var(--cat-deduction);
+}
+[data-category="deduction-time"] {
+  --category: var(--cat-deduction-time);
+}
+[data-category="deduction-other"] {
+  --category: var(--cat-deduction-other);
 }
 [data-category="level"] {
   --category: var(--cat-level);
@@ -2357,20 +2375,20 @@ select {
   padding: 3px;
 }
 .sequence-event.deduction {
-  background: var(--danger-bg);
-  color: var(--cat-deduction);
+  background: color-mix(in srgb, var(--category) 8%, var(--panel));
+  color: var(--category);
 }
 .deductions {
-  --category: var(--cat-deduction);
-  border-color: color-mix(in srgb, var(--category) 45%, var(--border));
-  border-top: 3px solid var(--category);
+  --category: var(--text);
+  border-color: var(--border);
+  border-top: 3px solid var(--border);
 }
 .deductions .panel-heading {
-  background: color-mix(in srgb, var(--category) 8%, var(--panel));
+  background: var(--panel2);
   margin-bottom: 10px;
 }
 .deductions h3 {
-  color: var(--category);
+  color: var(--text);
 }
 .deduction-buttons button {
   position: relative;
@@ -2483,6 +2501,8 @@ select {
   --cat-w: #a36af0;
   --cat-r: #13bba7;
   --cat-deduction: #ee4654;
+  --cat-deduction-time: #e2a32f;
+  --cat-deduction-other: #aab5c5;
   --cat-level: #3987f5;
   --cat-feature: #a36af0;
   --cat-execution: #13bba7;
@@ -2496,6 +2516,8 @@ select {
   --cat-w: #6935a8;
   --cat-r: #08766a;
   --cat-deduction: #a82236;
+  --cat-deduction-time: #8b5d00;
+  --cat-deduction-other: #5b6675;
   --cat-level: #1558b0;
   --cat-feature: #6935a8;
   --cat-execution: #08766a;
@@ -2834,7 +2856,7 @@ select {
 .modifiers .control-point-value, .execution-buttons .control-point-value { color: var(--category); }
 .execution-buttons .selected .control-point-value { color: var(--text); }
 .deduction-buttons .control-selection { flex: 1; }
-.deduction-buttons .control-point-value { color: var(--danger); }
+.deduction-buttons .control-point-value { color: var(--category); }
 .division-judge-progress .assignment-warning { flex: 1 1 100%; }
 @media (max-width: 860px) {
   .division-panel-heading { flex-direction: column; }

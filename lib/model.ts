@@ -115,6 +115,21 @@ export type Event = {
   at: string;
   value?: number;
 };
+export function isRedTechnicalDeduction(trick: string) {
+  return trick === "Unintentional Drop" || trick === "Tangle";
+}
+export function technicalEventCategory(trick: string) {
+  if (isRedTechnicalDeduction(trick)) return "deduction";
+  if (trick === "Time Violation") return "deduction-time";
+  if (deductions.includes(trick)) return "deduction-other";
+  return trick.split(" ")[0];
+}
+export function technicalPenaltyCounts(events: Event[]) {
+  return {
+    drops: events.filter(event => event.trick === "Unintentional Drop").length,
+    tangles: events.filter(event => event.trick === "Tangle").length,
+  };
+}
 export type ScoringRules = {
   bases: Record<string, Record<string, number>>;
   deductions: Record<string, number>;

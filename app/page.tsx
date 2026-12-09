@@ -52,6 +52,8 @@ import {
   executionLabels,
   executionOptions,
   Event,
+  technicalEventCategory,
+  technicalPenaltyCounts,
   Operation,
   Profile,
   Snapshot,
@@ -193,7 +195,7 @@ function SubmissionEventDetail({
   revealPoints: boolean;
 }) {
   const deduction = deductions.includes(event.trick);
-  const category = deduction ? "deduction" : event.trick.split(" ")[0];
+  const category = technicalEventCategory(event.trick);
   return (
     <div
       className={`detail-event ${deduction ? "deduction" : ""}`}
@@ -514,6 +516,7 @@ export default function Page() {
       s.competitor_id === current?.id &&
       (s.user_id === viewingJudgeId || s.historical_user_id === viewingJudgeId),
   );
+  const technicalPenalties = technicalPenaltyCounts(displayed?.events ?? []);
   const visibleSubmissions = practiceReview ? practiceData?.review.submissions ?? [] :
     profile && state ? detailSubmissions(profile, state.submissions) : [];
   const submissionPending = !!current && submittingCompetitors.has(current.id) && displayed?.user_id === profile?.id;
@@ -2483,7 +2486,7 @@ export default function Page() {
                           key={event.id}
                           data-category={
                             deductions.includes(event.trick)
-                              ? "deduction"
+                              ? technicalEventCategory(event.trick)
                               : event.trick.split(" ")[0]
                           }
                           className={`sequence-event ${deductions.includes(event.trick) ? "deduction" : ""} ${editing?.id === event.id ? "editing" : ""}`}
@@ -2543,7 +2546,10 @@ export default function Page() {
                   </div>
                   <div className="sequence-footer">
                     <Shield size={15} />
-                    <span>Technical Total</span>
+                    <div className="sequence-total-label">
+                      <span>Technical Total</span>
+                      {!teamTechnical && <small className="solo-penalty-counts"><span>Drops {technicalPenalties.drops}</span><span>Tangles {technicalPenalties.tangles}</span></small>}
+                    </div>
                     <b>{canViewTechnicalScoringValues && (displayed?.total !== undefined || (practiceScoring && current)) ? fmt(displayed?.total ?? 0) : "***"}</b>
                   </div>
                   <label className="sequence-persistence checkbox">
@@ -2712,6 +2718,7 @@ export default function Page() {
                           disabled={!canScore}
                           aria-pressed={trick === d}
                           className={trick === d ? "selected" : ""}
+                          data-category={technicalEventCategory(d)}
                           onClick={() => setTrick(d)}
                         >
                           <span className="control-selection">
@@ -3183,6 +3190,7 @@ export default function Page() {
                       const scoringLabel = judge.scoring_type === "technical" ? "Technical" : "Performance";
                       const status = !saved ? "Not submitted" : saved.dq ? "DQ" : saved.finished ? "Submitted" : "Draft";
                       const judgeNote = notesForView.find(note => note.competitor_id === detailsCompetitor.id && note.user_id === judge.user_id && note.scoring_type === judge.scoring_type);
+                      const penalties = saved?.scoring_type === "technical" && detailsCompetitor.scoring_format !== "team" ? technicalPenaltyCounts(saved.events) : null;
                       const detailRanking = (practiceReview ? practiceData?.review.rankings : state?.rankings)?.find(row => row.competitor.id === detailsCompetitor.id);
                       const adjustment = canViewPoints && detailRanking ? judgeNormalization(detailRanking, judge).standardization : null;
                       const JudgeCard = compareScoreDetails ? "article" : "details";
@@ -3192,7 +3200,7 @@ export default function Page() {
                           <JudgeHeader className="score-judge-header">
                             <span className="score-judge-title"><b>{judgeLabel}</b><span>{scoringLabel}</span></span>
                             <span className={`results-status ${saved?.dq ? "is-dq" : saved?.finished ? "is-complete" : "is-pending"}`}>{status}</span>
-                            <span className="score-judge-total">{saved ? `Raw total · ${canViewSubmissionPoints(saved) ? fmt(saved.total) : "***"}` : "Awaiting score"}</span>
+                            <span className="score-judge-total">{saved ? <><span>Raw total · {canViewSubmissionPoints(saved) ? fmt(saved.total) : "***"}</span>{penalties && <small className="solo-penalty-counts"><span>Drops {penalties.drops}</span><span>Tangles {penalties.tangles}</span></small>}</> : "Awaiting score"}</span>
                           </JudgeHeader>
                           {saved ? (
                             <div className="score-judge-body">
