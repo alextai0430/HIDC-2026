@@ -9,7 +9,7 @@ const op = z.object({
   id: z.string().uuid(),
   competitor_id: z.string().uuid(),
   expected_version: z.number().int().nonnegative(),
-  kind: z.enum(["put_event", "delete_event", "performance", "team_score", "finish", "dq"]),
+  kind: z.enum(["put_event", "delete_event", "performance", "team_score", "finish", "unsubmit", "dq"]),
   payload: z.record(z.unknown()),
   scoring_window_revision: z.string().uuid(),
   scoring_window_token: z.string().uuid(),
@@ -60,7 +60,10 @@ export async function POST(req: Request) {
       payload = teamScoreSchema.parse(input.payload);
     } else if (input.kind === "finish")
       payload = z.object({ finished: z.literal(true) }).parse(input.payload);
-    else payload = z.object({ dq: z.boolean() }).parse(input.payload);
+    else if (input.kind === "unsubmit") {
+      if (input.practice) throw new Error("Practice scores can already be edited");
+      payload = z.object({}).strict().parse(input.payload);
+    } else payload = z.object({ dq: z.boolean() }).parse(input.payload);
     const { data, error } = input.practice
       ? await client.rpc("apply_practice_score", {
         p_user: profile.id, p_id: input.id, p_competitor: input.competitor_id,

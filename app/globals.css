@@ -3094,3 +3094,6 @@ select {
   .team-scoring-with-notes .judge-notes-panel { grid-column: 1; grid-row: 1; position: static; }
   .team-scoring-with-notes .judge-notes-body textarea { min-height: 420px; }
 }
+
+.saved-score-breakdown { display: grid; grid-template-columns: repeat(2, minmax(105px, 1fr)); gap: 4px 14px; font-size: 12px; }
+.saved-score-breakdown span { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }

@@ -116,6 +116,7 @@ export async function GET(req: Request) {
               "performance",
               "team_score",
               "finish",
+              "unsubmit",
               "dq",
               "admin_review",
               "scoring_configuration_update",

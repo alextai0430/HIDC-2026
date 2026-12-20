@@ -172,7 +172,7 @@ export type Operation = {
   id: string;
   competitor_id: string;
   expected_version: number;
-  kind: "put_event" | "delete_event" | "performance" | "team_score" | "finish" | "dq";
+  kind: "put_event" | "delete_event" | "performance" | "team_score" | "finish" | "unsubmit" | "dq";
   payload: Record<string, unknown>;
   // Server-issued authorization context. The server accepts mutations only
   // while this is the currently open scoring window; local timestamps are not

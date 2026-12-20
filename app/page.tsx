@@ -521,7 +521,7 @@ export default function Page() {
     profile && state ? detailSubmissions(profile, state.submissions) : [];
   const submissionPending = !!current && submittingCompetitors.has(current.id) && displayed?.user_id === profile?.id;
   const submissionSubmitted = !!displayed?.finished || submissionPending;
-  const canScore =
+  const canAccessScoring =
     !!profile &&
     isAssignedJudge(profile) &&
     viewingJudgeId === profile.id &&
@@ -531,7 +531,16 @@ export default function Page() {
     (practiceScoring ? online && !practiceSaving && !!practiceData && viewingJudgeId === profile.id : demo || (state?.scoringWindow?.competitor_id === current.id &&
       !!state.scoringWindow.revision && !!state.scoringWindow.token)) &&
     !current.archived &&
-    (practiceScoring || (current.status === "active" && !submissionSubmitted));
+    (practiceScoring || current.status === "active");
+  const canScore = canAccessScoring && (practiceScoring || !submissionSubmitted);
+  const canUnsubmit = canAccessScoring && !practiceScoring && !!own?.finished && !submissionPending;
+  const mySavedScores = (state?.submissions ?? []).filter(s => s.user_id === profile?.id);
+  const personalRank = (competitor: Competitor, submission: Submission) => {
+    if (!showPoints || !submission.finished || submission.dq || competitor.dq || !Number.isFinite(submission.total)) return null;
+    const comparable = mySavedScores.filter(s => s.finished && !s.dq && s.scoring_type === submission.scoring_type && Number.isFinite(s.total) &&
+      state?.competitors.some(c => c.id === s.competitor_id && c.division === competitor.division && !c.archived && !c.dq));
+    return `${1 + comparable.filter(s => s.total! > submission.total!).length} / ${comparable.length}`;
+  };
   const canViewCurrentPerformancePoints = showPoints && (canViewLivePerformancePoints(displayed) ||
     (tab === "Performance" && canScore && (profile?.role === "performance_judge" || resultsAuthorized)));
   const allDivisions = Array.from(new Set([
@@ -881,7 +890,7 @@ export default function Page() {
         const merged = mergeRemoteSnapshotPreservingQueue(current, snapshot);
         await commit(merged);
         if (reopenedSubmission) {
-          setNotice("The organizer reopened your score. Editing is available.");
+          setNotice("Your score was unsubmitted. Editing is available.");
         }
         if (!merged.queue.length) setSyncError("");
       });
@@ -981,11 +990,15 @@ export default function Page() {
         throw new Error("The organizer has not reopened the queued competitor. Your saved work remains on this device.");
       if (!latest.queue.every((operation) => operation.competitor_id === activeCompetitor.id))
         throw new Error("This device has queued work for another competitor. Download a local backup and ask the organizer to reconcile it.");
-      const submissionVersion = remote.submissions.find((submission) =>
-        submission.competitor_id === activeCompetitor.id && submission.user_id === remote.profile.id)?.version ?? 0;
+      const remoteSubmission = remote.submissions.find((submission) =>
+        submission.competitor_id === activeCompetitor.id && submission.user_id === remote.profile.id);
+      const submissionVersion = remoteSubmission?.version ?? 0;
       const expectedVersion = submissionVersion;
+      const pending = remoteSubmission?.finished && latest.queue[0].kind !== "unsubmit"
+        ? [{ id: uid(), competitor_id: activeCompetitor.id, kind: "unsubmit" as const, expected_version: expectedVersion, payload: {} }, ...latest.queue]
+        : latest.queue;
       const queue = rebaseQueuedOperationsToOpenWindow(
-        latest.queue,
+        pending,
         activeCompetitor.id,
         { revision: scoringWindow.revision, token: scoringWindow.token },
         expectedVersion,
@@ -1216,7 +1229,7 @@ export default function Page() {
     kind: Operation["kind"],
     payload: Record<string, unknown>,
   ) => {
-    if (!canScore || !current) return;
+    if (!current || (kind === "unsubmit" ? !canUnsubmit : !canScore)) return;
     if (practiceScoring && practiceData) {
       setPracticeSaving(true);
       const op = { id: uid(), competitor_id: current.id, expected_version: own?.version ?? 0,
@@ -1238,12 +1251,14 @@ export default function Page() {
             s.competitor_id === competitorId &&
             s.user_id === latest.snapshot.profile.id,
         );
-        if (s?.finished) {
-          throw new Error("This score has been submitted. Ask an organizer to reopen it.");
+        if (latest.snapshot.competitors.find(c => c.id === competitorId)?.status !== "active") {
+          throw new Error("The competitor is no longer active.");
         }
-        if (kind === "finish" && payload.finished !== true) {
-          throw new Error("Submitted scores can only be reopened by an organizer.");
+        if (s?.finished && kind !== "unsubmit") {
+          throw new Error("This score has been submitted. Unsubmit it before editing.");
         }
+        if (kind === "unsubmit" && !s?.finished) return;
+        if (kind === "finish" && payload.finished !== true) throw new Error("Invalid submit action.");
         const op: Operation = {
           id: uid(),
           competitor_id: competitorId,
@@ -1263,7 +1278,9 @@ export default function Page() {
         setNotice(
           kind === "put_event"
             ? "Event recorded · saved on this laptop"
-            : kind === "finish"
+            : kind === "unsubmit"
+              ? "Score unsubmitted - editing is available"
+              : kind === "finish"
               ? "Submitted · saved on this laptop"
               : "Change saved on this laptop",
         );
@@ -1322,9 +1339,18 @@ export default function Page() {
     if (teamTechnical && !own?.team_score) return;
     setModal({
       title: "Submit Score?",
-      body: practiceScoring ? "Submit this practice score? You may edit and resubmit it later." : "Submit your score for this competitor? You will not be able to make further edits unless an organizer reopens it.",
+      body: practiceScoring ? "Submit this practice score? You may edit and resubmit it later." : "Submit your score for this competitor? You can unsubmit it and make corrections while this competitor is active.",
       action: () => persistAction("finish", { finished: true }),
       confirmLabel: "Submit",
+    });
+  };
+  const unsubmit = () => {
+    if (!canUnsubmit) return;
+    setModal({
+      title: "Unsubmit Your Score?",
+      body: "Your saved scores stay intact. Only your submission becomes editable. Submit it again when your corrections are complete.",
+      confirmLabel: "Unsubmit",
+      action: () => persistAction("unsubmit", {}),
     });
   };
   const toggleFeature = (f: string) =>
@@ -2185,7 +2211,7 @@ export default function Page() {
             <button
               onClick={() => setModal({
                 title: "Reconcile Saved Work?",
-                body: `The organizer reopened ${active?.name ?? "this competitor"}. Re-apply this device’s pending actions to the currently open scoring window? The server will assign receipt times; local device timestamps are not proof of when an action happened. Only proceed if this saved work is the judge’s intended score for the reopened competitor.`,
+                body: `The organizer reopened ${active?.name ?? "this competitor"}. Re-apply this device’s pending actions to the currently open scoring window? If your score is already submitted, this will unsubmit your score before applying the changes. The server will assign receipt times; local device timestamps are not proof of when an action happened. Only proceed if this saved work is the judge’s intended score for the reopened competitor.`,
                 confirmLabel: "Reconcile and Sync",
                 action: () => void reconcilePendingOfflineWork(),
               })}
@@ -2399,9 +2425,12 @@ export default function Page() {
                   </label>
                 )}
                 {submissionSubmitted && !practiceScoring ? (
-                  <span className="submission-locked-label" role="status" aria-live="polite">
-                    <Lock size={15} /> Submitted — Waiting for the next competitor
-                  </span>
+                  <>
+                    <span className="submission-locked-label" role="status" aria-live="polite">
+                      <Lock size={15} /> Submitted
+                    </span>
+                    {canUnsubmit && <button type="button" onClick={unsubmit}>Unsubmit</button>}
+                  </>
                 ) : teamTechnical ? null : (
                   <>
                     <button
@@ -2562,8 +2591,8 @@ export default function Page() {
                     <section className="panel submission-locked-state" role="status" aria-live="polite">
                       <Lock size={18} />
                       <div>
-                        <strong>Submitted — Waiting for the next competitor</strong>
-                        <span>Your score is locked. An organizer can reopen it if a correction is needed.</span>
+                        <strong>Submitted</strong>
+                        <span>{canUnsubmit ? "Unsubmit above if you need to make a correction." : "Your score is locked until the competitor is active."}</span>
                       </div>
                     </section>
                   ) : (
@@ -2808,8 +2837,8 @@ export default function Page() {
                     <div className="submission-locked-state performance-locked-state" role="status" aria-live="polite">
                       <Lock size={18} />
                       <div>
-                        <strong>Submitted — Waiting for the next competitor</strong>
-                        <span>Your ratings are locked. An organizer can reopen them if a correction is needed.</span>
+                        <strong>Submitted</strong>
+                        <span>{canUnsubmit ? "Unsubmit above if you need to make a correction." : "Your ratings are locked until the competitor is active."}</span>
                       </div>
                     </div>
                   )}
@@ -2902,7 +2931,7 @@ export default function Page() {
         {tab === "Saved Competitors" && (
           <section className="panel records">
             <div className="panel-heading">
-              <h3>{practiceScoring ? "Practice Competitors" : "Performance Order"}</h3>
+              <h3>{practiceScoring ? "Practice Competitors" : "Saved Competitors"}</h3>
               <select
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
@@ -2922,7 +2951,9 @@ export default function Page() {
                     <th>Division</th>
                     <th>Routine</th>
                     <th>Your Submission</th>
-                    {(resultsAuthorized || practiceScoring) && <th>{practiceScoring ? "Practice scores" : "Submission totals"}</th>}
+                    <th>Your Score</th>
+                    <th>Your Rank (raw)</th>
+                    <th>Your Breakdown</th>
                     <th />
                   </tr>
                 </thead>
@@ -2939,10 +2970,8 @@ export default function Page() {
                         (s) =>
                           s.competitor_id === c.id && s.user_id === profile?.id,
                       );
-                      const totals = practiceScoring && !resultsAuthorized
-                        ? practiceData?.practiceTotals?.filter(row => row.competitor_id === c.id) ?? []
-                        : state.submissions.filter(row => row.competitor_id === c.id);
-                      const result = practiceScoring ? practiceData?.review.rankings?.find(row => row.competitor.id === c.id) : undefined;
+                      const rank = s && personalRank(c, s);
+                      const counts = technicalPenaltyCounts(s?.events ?? []);
                       return (
                         <tr key={c.id}>
                           <td className="mono">
@@ -2967,13 +2996,15 @@ export default function Page() {
                                 ? "In progress"
                                 : "Not started"}
                           </td>
-                          {(resultsAuthorized || practiceScoring) && <td>
-                            {totals.sort((a, b) => a.slot - b.slot).map(row => <div key={row.slot}>
-                              Judge {row.slot} · {row.scoring_type === "performance" ? "Performance" : "Technical"} · {(showPoints && ((practiceScoring && !resultsAuthorized) || canViewPoints || ("user_id" in row && row.user_id === profile?.id))) && row.total != null ? fmt(row.total) : "***"}
-                            </div>)}
-                            {!totals.length && "—"}
-                            {showPoints && result?.final != null && <strong>Rank {result.rank} · Final {fmt(result.final)}</strong>}
-                          </td>}
+                          <td>{s ? <><strong>{showPoints && s.total != null ? fmt(s.total) : showPoints ? "—" : "***"}{showPoints && s.total != null && s.score_maximum != null ? ` / ${s.score_maximum}` : ""}</strong><div className="muted">{s.scoring_type === "performance" ? "Performance" : "Technical"}{s.dq ? " · DQ" : ""}</div></> : "—"}</td>
+                          <td>{rank ?? "—"}</td>
+                          <td>{!s ? "—" : !showPoints ? "***" : s.scoring_type === "performance" ? (
+                            <div className="saved-score-breakdown">{categories.map((category, i) => <span key={category}>{category} <b>{s.performance[i] != null ? fmt(s.performance[i]) : "—"}</b></span>)}</div>
+                          ) : s.team_score ? (
+                            <div className="saved-score-breakdown"><span>Difficulty <b>{fmt(s.team_score.difficulty)}</b></span><span>Execution <b>{typeof s.team_score.execution === "number" ? fmt(s.team_score.execution) : s.team_score.execution}</b></span></div>
+                          ) : (
+                            <div className="saved-score-breakdown"><span>Tricks <b>{s.events.filter(e => !deductions.includes(e.trick)).length}</b></span><span>Drops <b>{counts.drops}</b></span><span>Tangles <b>{counts.tangles}</b></span><span>Deductions <b>{s.events.filter(e => deductions.includes(e.trick)).length}</b></span></div>
+                          )}</td>
                           <td>
                             {server ? (
                               <div className="row-actions">
@@ -3001,7 +3032,7 @@ export default function Page() {
                                 onClick={() => {
                                   setSelected(c.id);
                                   setTab(
-                                    technical ? "Technical" : "Performance",
+                                    (s?.scoring_type ?? assignmentScoringType(state.assignments?.find(a => a.division === c.division && a.user_id === profile?.id), profile)) === "technical" ? "Technical" : "Performance",
                                   );
                                   clear();
                                 }}
@@ -3236,7 +3267,7 @@ export default function Page() {
                                     const previous = state.competitors.find((row) => row.status === "active" && row.id !== saved.competitor_id);
                                     setModal({
                                       title: `Reopen ${detailsCompetitor.name} for Everyone?`,
-                                      body: `${previous ? `${previous.name} will be locked. ` : ""}This changes the active scoring target for every judge assigned to ${detailsCompetitor.division}. All their saved work stays intact; submitted judges can edit after the shared reopen.`,
+                                      body: `${previous ? `${previous.name} will be locked. ` : ""}This changes the active scoring target for every judge assigned to ${detailsCompetitor.division}. All submitted scores stay submitted. Only judges who choose Unsubmit will need to submit again.`,
                                       action: () => void manage("activate", { id: saved.competitor_id }),
                                       confirmLabel: "Reopen for Everyone",
                                       danger: true,
@@ -3484,7 +3515,7 @@ export default function Page() {
                                     const reopening = canReopen;
                                     setModal({
                                       title: reopening ? `Reopen ${competitor.name} for ${division}?` : `Activate ${competitor.name}?`,
-                                      body: `${previous ? `${previous.name} (${previous.division}) will be locked. ` : ""}This opens scoring only for judges assigned to ${division}. ${reopening ? "Submitted work will be unlocked for those judges until it is submitted again." : "The next activation remains a separate organizer action."}`,
+                                      body: `${previous ? `${previous.name} (${previous.division}) will be locked. ` : ""}This opens scoring only for judges assigned to ${division}. ${reopening ? "Submitted scores stay submitted. Judges can individually unsubmit to make corrections." : "The next activation remains a separate organizer action."}`,
                                       action: () => void manage("activate", { id: competitor.id }),
                                       confirmLabel: reopening ? "Reopen for Division Judges" : "Activate Competitor",
                                       danger: reopening,

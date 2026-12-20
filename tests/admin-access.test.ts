@@ -444,7 +444,12 @@ test("sync leaves division authorization to the server-side assignment check", a
     payload: { finished: false },
   };
   assert.equal((await route("sync", alex, client).POST(request(reopenRequest))).status, 400);
-  assert.equal(calls.length, 2, "judge sync cannot reopen a submitted score");
+  assert.equal(calls.length, 2, "finish cannot be used to unsubmit");
+  assert.equal((await route("sync", alex, client).POST(request({ ...body, kind: "unsubmit", payload: {} }))).status, 200);
+  assert.equal(calls[2][1].p_user, alex.id);
+  assert.equal(calls[2][1].p_kind, "unsubmit");
+  assert.equal((await route("sync", alex, client).POST(request({ ...body, kind: "unsubmit", payload: { user_id: organizer.id } }))).status, 400);
+  assert.equal((await route("sync", alex, client).POST(request({ ...body, kind: "unsubmit", payload: {}, practice: true }))).status, 400);
 });
 
 test("Performance sync sends a single category patch and never returns masked values", async () => {

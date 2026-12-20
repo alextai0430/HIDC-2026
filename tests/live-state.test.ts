@@ -142,4 +142,11 @@ test("offline submit immediately locks the cached submission and records its sub
 
   assert.equal(submitted.submissions[0].finished, true);
   assert.equal(typeof submitted.submissions[0].submitted_at, "string");
+  const unsubmitted = applyLocal(submitted, {
+    id: "unsubmit-operation", competitor_id: competitor.id, expected_version: 1, kind: "unsubmit", payload: {},
+  });
+  assert.equal(unsubmitted.submissions[0].finished, false);
+  assert.equal(unsubmitted.submissions[0].submitted_at, null);
+  assert.equal(unsubmitted.submissions[0].version, 2);
+  assert.deepEqual(unsubmitted.submissions[0].events, submitted.submissions[0].events);
 });

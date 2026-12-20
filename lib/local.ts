@@ -126,6 +126,10 @@ export function applyLocal(snapshot: Snapshot, op: Operation): Snapshot {
     s.finished = p.finished as boolean;
     if (s.finished) s.submitted_at ??= new Date().toISOString();
   }
+  if (op.kind === "unsubmit") {
+    s.finished = false;
+    s.submitted_at = null;
+  }
   if (op.kind === "dq") s.dq = p.dq as boolean;
   s.version++;
   s.updated_at = new Date().toISOString();
